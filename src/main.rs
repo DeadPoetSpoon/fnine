@@ -37,7 +37,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let app = router(state);
     let address = std::net::SocketAddr::new(config.host.parse()?, config.port);
     let listener = tokio::net::TcpListener::bind(address).await?;
-    tracing::info!(%address, "Starting Fnine");
+    tracing::info!(%address, "Starting FNine");
     axum::serve(listener, app)
         .with_graceful_shutdown(shutdown())
         .await?;

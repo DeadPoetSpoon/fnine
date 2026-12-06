@@ -121,6 +121,9 @@ select option {
 }
 
 .brand {
+    display: inline-flex;
+    align-items: center;
+    gap: .5rem;
     font-size: 1.15rem;
     font-weight: 700;
     color: var(--color-primary);

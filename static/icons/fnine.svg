@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title">
+  <title id="title">FNine — 四九</title>
+  <rect width="512" height="512" rx="104" fill="#244B43"/>
+  <g fill="none" stroke="#F5F0E5" stroke-width="28" stroke-linecap="square" stroke-linejoin="round">
+    <path d="M144 168V328H272C324 328 368 292 368 248V168H272V248H368"/>
+    <path d="M208 168V272"/>
+  </g>
+</svg>

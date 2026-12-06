@@ -385,7 +385,7 @@ async fn serves_complete_openapi_local_docs_and_pwa_assets() {
     let (_directory, state, _lock, _id) = setup().await;
     let document = json_request(&state, "GET", "/openapi.json", Value::Null, StatusCode::OK).await;
     let parsed: utoipa::openapi::OpenApi = serde_json::from_value(document.clone()).unwrap();
-    assert_eq!(parsed.info.title, "Fnine API");
+    assert_eq!(parsed.info.title, "FNine API");
     let operations = document["paths"]
         .as_object()
         .unwrap()
@@ -404,6 +404,10 @@ async fn serves_complete_openapi_local_docs_and_pwa_assets() {
         "/static/offline.html",
         "/static/icons/icon-192.png",
         "/static/icons/icon-512.png",
+        "/static/icons/fnine.svg",
+        "/static/icons/fnine-monochrome.svg",
+        "/static/icons/icon-192-maskable.png",
+        "/static/icons/icon-512-maskable.png",
     ] {
         let response = request(&state, "GET", path, Value::Null).await;
         assert_eq!(response.status(), StatusCode::OK, "{path}");
@@ -422,7 +426,10 @@ async fn serves_complete_openapi_local_docs_and_pwa_assets() {
     let manifest: Value = serde_json::from_str(&body(response).await).unwrap();
     assert_eq!(manifest["display"], "standalone");
     assert_eq!(manifest["scope"], "/");
-    assert_eq!(manifest["icons"].as_array().unwrap().len(), 2);
+    assert_eq!(manifest["name"], "FNine");
+    assert_eq!(manifest["id"], "/");
+    assert_eq!(manifest["theme_color"], "#244B43");
+    assert_eq!(manifest["icons"].as_array().unwrap().len(), 4);
 }
 
 #[tokio::test]

@@ -483,7 +483,7 @@ impl LibraryMcp {
 impl ServerHandler for LibraryMcp {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
-            .with_instructions("Fnine private EPUB library. No authentication; use a trusted network. Use get_toc for original chapter indices and get_chapter for canonical text before choosing UTF-16 positions. Lists have 10 items per page. Confirm deletion with the user before deleting bookmarks or annotations.")
+            .with_instructions("FNine private EPUB library. No authentication; use a trusted network. Use get_toc for original chapter indices and get_chapter for canonical text before choosing UTF-16 positions. Lists have 10 items per page. Confirm deletion with the user before deleting bookmarks or annotations.")
     }
 }
 

@@ -1,8 +1,9 @@
-const CACHE = "fnine-shell-v1";
+const CACHE = "fnine-shell-v4";
 const ASSETS = [
   "/static/css/style.css", "/static/js/app.js", "/static/js/reader.js",
   "/static/js/bookmarks.js", "/static/js/book-status.js", "/static/js/book-detail.js",
   "/static/js/annotations.js", "/static/icons/icon-192.png", "/static/icons/icon-512.png",
+  "/static/icons/fnine.svg", "/static/icons/icon-192-maskable.png", "/static/icons/icon-512-maskable.png",
   "/static/offline.html"
 ];
 self.addEventListener("install", function (event) {

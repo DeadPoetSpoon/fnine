@@ -249,9 +249,9 @@ pub async fn delete_annotation(
 
 #[derive(OpenApi)]
 #[openapi(
-    info(title = "Fnine API", description = "No authentication. Use a trusted private network or authenticating proxy. Lists use 10 items per page; pages start at 1 and clamp to the last page. Book sort: uploaded (default), last_read, title, author. Status filter: all (default), unread, reading, finished. Language: zh (default) or en. Chapter indices are original zero-based EPUB spine indices. Positions are normalized UTF-16 offsets in canonical chapter text, from 0 to 1. Malformed JSON returns 400/422, unsupported media type 415, oversized bodies 413, cross-origin writes 403, unsupported methods 405; all errors use ErrorOutput."),
+    info(title = "FNine API", description = "No authentication. Use a trusted private network or authenticating proxy. Lists use 10 items per page; pages start at 1 and clamp to the last page. Book sort: uploaded (default), last_read, title, author. Status filter: all (default), unread, reading, finished. Language: zh (default) or en. Chapter indices are original zero-based EPUB spine indices. Positions are normalized UTF-16 offsets in canonical chapter text, from 0 to 1. Malformed JSON returns 400/422, unsupported media type 415, oversized bodies 413, cross-origin writes 403, unsupported methods 405; all errors use ErrorOutput."),
     paths(list_books, recent, book, toc, chapter, progress, save_progress, set_status, bookmarks, create_bookmark, rename_bookmark, delete_bookmark, annotations, create_annotation, edit_annotation, delete_annotation),
     components(schemas(ErrorOutput)),
-    servers((url = "/", description = "Current Fnine server"))
+    servers((url = "/", description = "Current FNine server"))
 )]
 pub struct ApiDoc;

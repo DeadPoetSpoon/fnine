@@ -44,7 +44,12 @@ module.exports = async function checkApp(context, page, base, fixture, fontPath)
   await page.reload();
   await page.waitForFunction(function () { return !!navigator.serviceWorker.controller; });
   const manifest = await (await context.request.get(base + "/manifest.webmanifest")).json();
-  assert.equal(manifest.name, "Fnine");
+  assert.equal(manifest.name, "FNine");
+  assert.equal(manifest.theme_color, "#244B43");
+  assert.equal(manifest.icons.filter(function (icon) { return icon.purpose === "maskable"; }).length, 2);
+  assert.equal(await page.title(), "FNine");
+  assert.equal(await page.locator(".brand").innerText(), "FNine");
+  assert.equal(await page.locator(".brand img").evaluate(function (image) { return image.complete && image.naturalWidth > 0; }), true);
   assert.equal(manifest.display, "standalone");
   for (const icon of manifest.icons) {
     const dimensions = await page.evaluate(function (src) {
