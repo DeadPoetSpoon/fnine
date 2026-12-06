@@ -6,6 +6,8 @@
 
 [English](README.md) · [简体中文](README_zh.md)
 
+Current version: **0.9.0**.
+
 Put your EPUBs on a shelf, open a book, and leave a bookmark where you want to return. FNine runs in your browser, installs as an Edge app, and stores its records in local TOML files without a database server.
 
 ## The name
