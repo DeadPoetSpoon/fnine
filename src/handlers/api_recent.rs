@@ -6,7 +6,7 @@ use crate::db::progress::ProgressEntry;
 use crate::error::AppError;
 use crate::state::AppState;
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct RecentBookOutput {
     pub title: String,
     pub author: String,
@@ -15,7 +15,7 @@ pub struct RecentBookOutput {
     pub reader_url: String,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct RecentProgress {
     pub chapter: u32,
     pub position: f64, // 0.0 ~ 1.0
@@ -28,6 +28,10 @@ pub struct RecentProgress {
 pub async fn recent_book(
     State(state): State<AppState>,
 ) -> Result<Json<RecentBookOutput>, AppError> {
+    Ok(Json(recent(&state).await?))
+}
+
+pub async fn recent(state: &AppState) -> Result<RecentBookOutput, AppError> {
     let progress_data = state.load_progress().await?;
 
     let books = state.load_books().await?;
@@ -46,7 +50,7 @@ pub async fn recent_book(
                 .find(|b| b.id == entry.book_id)
                 .ok_or_else(|| AppError::NotFound("Book not found".into()))?;
 
-            Ok(Json(RecentBookOutput {
+            Ok(RecentBookOutput {
                 title: book.title.clone(),
                 author: book.author.clone(),
                 cover_url: format!("/covers/{}", book.id),
@@ -58,20 +62,20 @@ pub async fn recent_book(
                     last_position: entry.last_position,
                 }),
                 reader_url: format!("/book/{}/read", book.id),
-            }))
+            })
         }
         None => {
             // No reading progress yet – return the most recently uploaded book instead
             let latest_book = books.iter().max_by_key(|b| b.uploaded_at);
 
             match latest_book {
-                Some(book) => Ok(Json(RecentBookOutput {
+                Some(book) => Ok(RecentBookOutput {
                     title: book.title.clone(),
                     author: book.author.clone(),
                     cover_url: format!("/covers/{}", book.id),
                     progress: None,
                     reader_url: format!("/book/{}/read", book.id),
-                })),
+                }),
                 None => Err(AppError::NotFound("No books in library".into())),
             }
         }

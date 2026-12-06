@@ -1,7 +1,7 @@
 use crate::error::AppError;
 use serde::Serialize;
 
-#[derive(Serialize)]
+#[derive(Serialize, utoipa::ToSchema)]
 pub struct Page<Item> {
     pub items: Vec<Item>,
     pub page: usize,

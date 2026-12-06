@@ -7,7 +7,8 @@ use crate::db::progress::ProgressEntry;
 use crate::error::AppError;
 use crate::state::AppState;
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema, rmcp::schemars::JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
 pub struct ProgressInput {
     pub book_id: String,
     pub chapter: u32,
@@ -24,8 +25,13 @@ pub async fn save_progress(
     State(state): State<AppState>,
     Json(input): Json<ProgressInput>,
 ) -> Result<Json<ProgressOutput>, AppError> {
+    save(&state, input).await?;
+    Ok(Json(ProgressOutput { ok: true }))
+}
+
+pub async fn save(state: &AppState, input: ProgressInput) -> Result<(), AppError> {
     let book = state.book(&input.book_id).await?;
-    crate::epub::migration::upgrade(&state, &book).await?;
+    crate::epub::migration::upgrade(state, &book).await?;
     if input.chapter >= book.chapter_count {
         return Err(AppError::BadRequest("Chapter out of range".into()));
     }
@@ -50,5 +56,5 @@ pub async fn save_progress(
     state.progress.save(&data).await?;
     state.invalidate_progress_cache();
 
-    Ok(Json(ProgressOutput { ok: true }))
+    Ok(())
 }

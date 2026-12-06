@@ -440,6 +440,7 @@ async function run() {
     assert.equal(await page.locator(".bookmark-item").count(), 10);
 
     await page.locator('#book-annotations-tab').click();
+    page.once("dialog", function (dialog) { dialog.accept(); });
     await Promise.all([
       page.waitForEvent('framenavigated', function (frame) { return frame === page.mainFrame(); }),
       page.locator('.annotation-delete-form').first().getByRole('button', { name: 'Delete', exact: true }).click(),
@@ -546,6 +547,7 @@ async function run() {
         assert.ok(checked, `No real EPUB note popup checked: ${filename}`);
       }
     }
+    await require("./app.cjs")(context, page, base, fixture, fontPath);
     assert.deepEqual(errors, []);
     console.log("Chromium checks passed: endnotes, fonts, preferences, annotations, manual progress, multi-device restore, bookmarks, pagination, manual completion, mobile layout, export removal, save failures.");
   } catch (error) {

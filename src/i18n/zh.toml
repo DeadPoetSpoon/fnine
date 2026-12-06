@@ -2,6 +2,7 @@
 home = "书库"
 upload = "上传"
 settings = "设置"
+install = "安装应用"
 
 [book]
 progress = "阅读进度"
@@ -12,7 +13,7 @@ uploaded = "上传时间"
 start_reading = "开始阅读"
 download = "下载"
 delete = "删除"
-delete_confirm = "确定要删除这本书吗？"
+delete_confirm = "确定要删除这本书及其阅读进度、书签和批注吗？"
 upload_title = "上传 EPUB"
 upload_hint = "支持 .epub 格式 (EPUB 2 / EPUB 3)"
 upload_btn = "上传"
@@ -42,6 +43,7 @@ saved = "已保存"
 save_failed = "保存失败，请检查连接后重试。"
 
 [annotation]
+delete_confirm = "确定要删除这条批注吗？"
 empty = "还没有标注"
 title = "标注与想法"
 add = "标注"
@@ -59,6 +61,7 @@ review = "位置需要复核；笔记内容已保留。"
 chapter = "章"
 
 [settings]
+delete_confirm = "确定要删除这个字体吗？"
 language = "语言"
 light = "明亮"
 dark = "深色"

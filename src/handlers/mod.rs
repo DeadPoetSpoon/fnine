@@ -4,6 +4,7 @@ pub mod api_books;
 pub mod api_progress;
 pub mod api_recent;
 pub mod api_settings;
+pub mod api_v1;
 pub mod library;
 pub mod reader;
 pub mod uploads;

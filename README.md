@@ -188,6 +188,74 @@ fnine/
 
 ## API Overview
 
+### Edge app and Tailscale HTTPS
+
+Fnine is installable as an Edge PWA. Open the library using your existing Tailscale HTTPS URL and select **Install app** when it appears in the navigation, or install through Edge's **Apps** menu. Launching it from the Start menu opens a standalone window. Use a browser-trusted HTTPS certificate; localhost/loopback HTTP also works for development, while ordinary LAN HTTP does not provide full PWA support.
+
+The Service Worker caches application static assets and an offline notice only. It does not cache book content, library pages, API data, or writes. Offline navigation shows the notice; saving still requires a connection and reports failure. Reload after reconnecting. Static assets prefer fresh network responses.
+
+If your Tailscale certificate/proxy already serves working HTTPS reads and writes, keep that deployment. Fnine continues listening on HTTP, with TLS terminated by Tailscale Serve. For a new deployment, run the following on the Fnine host (for Docker, use its published host port):
+
+```sh
+tailscale serve --bg http://127.0.0.1:3000
+tailscale serve status
+```
+
+Use the HTTPS URL shown in the status output. Other HTTPS proxies must preserve the original `Host` and set `X-Forwarded-Proto: https`. To verify the actual deployment, upload a test EPUB over HTTPS, save progress, create/edit/delete bookmarks and annotations, and reload to check persistence. Install from Edge, relaunch, and verify reading and saving in the app window. Existing working Serve configurations do not need to be replaced.
+
+### Versioned REST and OpenAPI
+
+The new JSON API lives under `/api/v1`. Its generated OpenAPI document is at `/openapi.json`, with interactive Swagger UI at `/docs/`. Documentation assets are bundled and do not require a CDN. Existing page routes and legacy API responses remain compatible.
+
+| Method | Path under `/api/v1` | Operation |
+| --- | --- | --- |
+| GET | `/books` | List books with `page`, `sort`, `status` |
+| GET | `/recent` | Last-read book, falling back to latest upload |
+| GET | `/books/{id}` | Metadata and relative cover/reader URLs |
+| GET | `/books/{id}/toc` | Table of contents; optional `lang=zh` or `en` |
+| GET | `/books/{id}/chapters/{chapter}` | Canonical plain text and EPUB notes; optional `lang` |
+| GET / PUT | `/books/{id}/progress` | Read/save progress; GET returns `null` if none is saved |
+| PATCH | `/books/{id}/status` | Set finished status without changing position |
+| GET / POST | `/books/{id}/bookmarks` | Paginated list/create |
+| PATCH / DELETE | `/books/{id}/bookmarks/{bid}` | Rename/delete |
+| GET / POST | `/books/{id}/annotations` | Paginated list/create, optional `chapter` filter |
+| PATCH / DELETE | `/books/{id}/annotations/{aid}` | Edit/delete |
+
+Lists return `{items, page, page_size, total, pages}`, with 10 items per page. Pages start at 1 and clamp to the last page. Book `sort` accepts `uploaded` (default), `last_read`, `title`, `author`; `status` accepts `all` (default), `unread`, `reading`, `finished`. API language defaults to `zh` independently of web settings. Use original zero-based EPUB spine indices from the TOC. Positions are normalized UTF-16 offsets (0–1) in canonical chapter text, not byte offsets. EPUB notes are returned separately and do not contribute to text positions.
+
+```sh
+curl https://YOUR-HOST.ts.net/api/v1/books
+curl -X PUT https://YOUR-HOST.ts.net/api/v1/books/BOOK-ID/progress \
+  -H 'Content-Type: application/json' -d '{"chapter":0,"position":0.5}'
+curl -X PATCH https://YOUR-HOST.ts.net/api/v1/books/BOOK-ID/status \
+  -H 'Content-Type: application/json' -d '{"finished":true}'
+```
+
+Creation returns 201, and deletion returns an empty 204. Errors use `{"error":"..."}`: 400 for invalid parameters, 400/422 for malformed JSON/fields, 415 for unsupported media types, 403 for cross-origin writes, 404 for missing objects, 405 for unsupported methods, 413 for bodies exceeding 256 KiB, and 500 for internal errors. Uploading/deleting books, fonts, and global settings are managed through the web UI. API bookmark/annotation deletion executes directly; callers provide their own confirmation UI.
+
+### MCP
+
+Configure a remote MCP server with **Streamable HTTP** at `https://YOUR-HOST.ts.net/mcp`. No token is required. The client must be able to reach that Tailscale host. This version provides tools only, without stdio, Prompts, or Resources.
+
+The 16 tools are `list_books`, `get_book`, `get_recent`, `get_toc`, `get_chapter`, `get_progress`, `save_progress`, `set_status`, `list_bookmarks`, `create_bookmark`, `rename_bookmark`, `delete_bookmark`, `list_annotations`, `create_annotation`, `edit_annotation`, and `delete_annotation`. Discover their input schemas through MCP; capabilities match the versioned REST API.
+
+Example arguments: `get_chapter`: `{"book_id":"BOOK-ID","chapter":0,"lang":"en"}`; `save_progress`: `{"book_id":"BOOK-ID","input":{"chapter":0,"position":0.5}}`; `create_bookmark`: `{"book_id":"BOOK-ID","input":{"chapter":0,"position":0.5,"name":"My bookmark"}}`. Object tools use `bookmark_id` / `annotation_id`. Pagination and language arguments are at the top level, and write payloads use `input`.
+
+Read tools carry read-only annotations. Delete tools carry destructive annotations and instruct clients to confirm with the user. Business failures return MCP tool error results. Web, REST, and MCP share validation, persistence, migrations, and cache invalidation. Only individual MCP business operations acquire the data lock; initialization, discovery, and persistent connections do not hold it.
+
+Web, REST, and MCP remain unauthenticated and use your trusted private network or authenticating proxy. No cross-origin CORS access is enabled. Browser writes must be same-origin; programmatic clients without `Origin` can call directly.
+
+Run browser regressions against Windows Edge with:
+
+```powershell
+$env:FNINE_BROWSER = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'
+npm run test:browser
+```
+
+Browser tests use a temporary library and cover bilingual confirmation/cancellation for all four deletion types, PWA manifest/icons/install events, static-only caching, offline behavior, and local Swagger UI. Verify the native Edge installation window and actual Tailscale URL using the steps above.
+
+### Legacy routes
+
 | Method | Path                                  | Description                |
 | ------ | ------------------------------------- | -------------------------- |
 | `GET`  | `/`                                   | Library home page          |

@@ -85,7 +85,7 @@
         meta.textContent = Math.round(bookmark.position * 100) + "% · " + new Date(bookmark.created_at).toLocaleString(document.documentElement.lang);
         meta.title = meta.textContent;
         footer.append(meta, action(panel.dataset.rename, "m16 3 5 5-12 12H4v-5L16 3ZM14 5l5 5", function () { openEditor(bookmark); }), action(panel.dataset.delete, "M6 6l12 12M18 6 6 18", async function (event) {
-          if (!confirm(panel.dataset.deleteConfirm)) return;
+          if (!window.fnineConfirmDelete(panel.dataset.deleteConfirm, bookmark.name)) return;
           const button = event.currentTarget;
           button.disabled = true;
           try {

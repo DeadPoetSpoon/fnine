@@ -11,10 +11,14 @@ pub async fn coordinate(
     mut request: Request,
     next: Next,
 ) -> Response {
+    let api = request.uri().path() == "/api/v1" || request.uri().path().starts_with("/api/v1/");
+    let mcp = request.uri().path() == "/mcp";
+    let no_cache = api || matches!(request.uri().path(), "/sw.js" | "/manifest.webmanifest");
     if !matches!(
         *request.method(),
         Method::GET | Method::HEAD | Method::OPTIONS
-    ) {
+    ) || mcp
+    {
         let origin = request
             .headers()
             .get("origin")
@@ -53,13 +57,23 @@ pub async fn coordinate(
                 })
             })
         {
-            return (StatusCode::FORBIDDEN, "Cross-origin mutation rejected").into_response();
+            return json_error(
+                api,
+                (StatusCode::FORBIDDEN, "Cross-origin mutation rejected").into_response(),
+            )
+            .await;
         }
     }
+    if mcp {
+        return response_headers(next.run(request).await, true);
+    }
     let _guard = state.coordinator.lock().await;
+    if api {
+        return response_headers(json_error(true, next.run(request).await).await, true);
+    }
     let settings = match state.load_settings().await {
         Ok(settings) => settings,
-        Err(error) => return error.into_response(),
+        Err(error) => return json_error(api, error.into_response()).await,
     };
     let query = request.uri().query().unwrap_or("");
     let params = query
@@ -74,7 +88,11 @@ pub async fn coordinate(
             .get(name)
             .is_some_and(|value| !allowed.contains(value))
         {
-            return (StatusCode::BAD_REQUEST, "Unsupported language or theme").into_response();
+            return json_error(
+                api,
+                (StatusCode::BAD_REQUEST, "Unsupported language or theme").into_response(),
+            )
+            .await;
         }
     }
     let mut suffix = query.to_string();
@@ -105,9 +123,20 @@ pub async fn coordinate(
     );
     match uri.parse() {
         Ok(uri) => *request.uri_mut() = uri,
-        Err(_) => return StatusCode::BAD_REQUEST.into_response(),
+        Err(_) => return json_error(api, StatusCode::BAD_REQUEST.into_response()).await,
     }
-    let mut response = next.run(request).await;
+    response_headers(next.run(request).await, no_cache)
+}
+
+fn response_headers(mut response: Response, no_cache: bool) -> Response {
+    if matches!(response.headers().get("content-type").and_then(|value| value.to_str().ok()), Some(value) if value.starts_with("text/html"))
+        || no_cache
+    {
+        response.headers_mut().insert(
+            "cache-control",
+            axum::http::HeaderValue::from_static("no-store"),
+        );
+    }
     response.headers_mut().insert(
         "x-content-type-options",
         axum::http::HeaderValue::from_static("nosniff"),
@@ -117,4 +146,34 @@ pub async fn coordinate(
         axum::http::HeaderValue::from_static("same-origin"),
     );
     response
+}
+
+async fn json_error(api: bool, response: Response) -> Response {
+    if !api || !response.status().is_client_error() && !response.status().is_server_error() {
+        return response;
+    }
+    if response
+        .headers()
+        .get("content-type")
+        .is_some_and(|value| value == "application/json")
+    {
+        return response;
+    }
+    let (mut parts, body) = response.into_parts();
+    let bytes = axum::body::to_bytes(body, 64 * 1024)
+        .await
+        .unwrap_or_default();
+    let message = String::from_utf8_lossy(&bytes);
+    let error = if message.is_empty() {
+        parts.status.canonical_reason().unwrap_or("Request failed")
+    } else {
+        &message
+    };
+    let body = axum::body::Body::from(serde_json::json!({"error": error}).to_string());
+    parts.headers.remove("content-length");
+    parts.headers.insert(
+        "content-type",
+        axum::http::HeaderValue::from_static("application/json"),
+    );
+    Response::from_parts(parts, body)
 }

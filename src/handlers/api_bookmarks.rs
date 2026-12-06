@@ -15,16 +15,25 @@ use serde::Deserialize;
 use std::collections::HashMap;
 use uuid::Uuid;
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::ToSchema, rmcp::schemars::JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
 pub struct CreateInput {
+    /// Original zero-based EPUB spine index returned by the TOC.
     pub chapter: u32,
+    /// Normalized UTF-16 offset in canonical chapter text.
+    #[schema(minimum = 0, maximum = 1)]
     pub position: f64,
+    /// Empty or omitted names use the chapter label and position.
     #[serde(default)]
+    #[schema(max_length = 200)]
     pub name: String,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::ToSchema, rmcp::schemars::JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
 pub struct RenameInput {
+    /// Empty names restore the generated chapter label and position.
+    #[schema(max_length = 200)]
     pub name: String,
 }
 
@@ -82,13 +91,20 @@ pub async fn list(
     Path(id): Path<String>,
     Query(query): Query<HashMap<String, String>>,
 ) -> Result<Json<Page<Bookmark>>, AppError> {
-    state.book(&id).await?;
-    let mut data = state.bookmarks_store(&id).load().await?;
+    Ok(Json(
+        list_bookmarks(&state, &id, pagination::number(query.get("page"))?).await?,
+    ))
+}
+
+pub async fn list_bookmarks(
+    state: &AppState,
+    id: &str,
+    page: usize,
+) -> Result<Page<Bookmark>, AppError> {
+    state.book(id).await?;
+    let mut data = state.bookmarks_store(id).load().await?;
     sort(&mut data.bookmarks);
-    Ok(Json(Page::new(
-        data.bookmarks,
-        pagination::number(query.get("page"))?,
-    )))
+    Ok(Page::new(data.bookmarks, page))
 }
 
 pub async fn create(
@@ -97,30 +113,39 @@ pub async fn create(
     Query(query): Query<HashMap<String, String>>,
     Json(input): Json<CreateInput>,
 ) -> Result<(StatusCode, Json<Bookmark>), AppError> {
-    let book = state.book(&id).await?;
-    crate::epub::migration::upgrade(&state, &book).await?;
-    crate::validation::position(input.position)?;
-    let fallback = default_name(
+    let bookmark = create_bookmark(
         &state,
         &id,
-        input.chapter,
-        input.position,
+        input,
         query.get("lang").map(String::as_str).unwrap_or("zh"),
     )
     .await?;
+    Ok((StatusCode::CREATED, Json(bookmark)))
+}
+
+pub async fn create_bookmark(
+    state: &AppState,
+    id: &str,
+    input: CreateInput,
+    lang: &str,
+) -> Result<Bookmark, AppError> {
+    let book = state.book(id).await?;
+    crate::epub::migration::upgrade(state, &book).await?;
+    crate::validation::position(input.position)?;
+    let fallback = default_name(state, id, input.chapter, input.position, lang).await?;
     let bookmark = Bookmark {
         id: Uuid::new_v4().to_string(),
-        book_id: id.clone(),
+        book_id: id.to_string(),
         chapter: input.chapter,
         position: input.position,
         name: name(&input.name, fallback)?,
         created_at: Utc::now(),
     };
-    let store = state.bookmarks_store(&id);
+    let store = state.bookmarks_store(id);
     let mut data = store.load().await?;
     data.bookmarks.push(bookmark.clone());
     store.save(&data).await?;
-    Ok((StatusCode::CREATED, Json(bookmark)))
+    Ok(bookmark)
 }
 
 pub async fn rename(
@@ -129,36 +154,53 @@ pub async fn rename(
     Query(query): Query<HashMap<String, String>>,
     Json(input): Json<RenameInput>,
 ) -> Result<Json<Bookmark>, AppError> {
-    state.book(&id).await?;
-    crate::validation::id(&bid)?;
-    let store = state.bookmarks_store(&id);
+    Ok(Json(
+        rename_bookmark(
+            &state,
+            &id,
+            &bid,
+            input,
+            query.get("lang").map(String::as_str).unwrap_or("zh"),
+        )
+        .await?,
+    ))
+}
+
+pub async fn rename_bookmark(
+    state: &AppState,
+    id: &str,
+    bid: &str,
+    input: RenameInput,
+    lang: &str,
+) -> Result<Bookmark, AppError> {
+    state.book(id).await?;
+    crate::validation::id(bid)?;
+    let store = state.bookmarks_store(id);
     let mut data = store.load().await?;
     let bookmark = data
         .bookmarks
         .iter_mut()
         .find(|bookmark| bookmark.id == bid)
         .ok_or_else(|| AppError::NotFound("Bookmark not found".into()))?;
-    let fallback = default_name(
-        &state,
-        &id,
-        bookmark.chapter,
-        bookmark.position,
-        query.get("lang").map(String::as_str).unwrap_or("zh"),
-    )
-    .await?;
+    let fallback = default_name(state, id, bookmark.chapter, bookmark.position, lang).await?;
     bookmark.name = name(&input.name, fallback)?;
     let output = bookmark.clone();
     store.save(&data).await?;
-    Ok(Json(output))
+    Ok(output)
 }
 
 pub async fn delete(
     State(state): State<AppState>,
     Path((id, bid)): Path<(String, String)>,
 ) -> Result<StatusCode, AppError> {
-    state.book(&id).await?;
-    crate::validation::id(&bid)?;
-    let store = state.bookmarks_store(&id);
+    delete_bookmark(&state, &id, &bid).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn delete_bookmark(state: &AppState, id: &str, bid: &str) -> Result<(), AppError> {
+    state.book(id).await?;
+    crate::validation::id(bid)?;
+    let store = state.bookmarks_store(id);
     let mut data = store.load().await?;
     let index = data
         .bookmarks
@@ -167,5 +209,5 @@ pub async fn delete(
         .ok_or_else(|| AppError::NotFound("Bookmark not found".into()))?;
     data.bookmarks.remove(index);
     store.save(&data).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(())
 }

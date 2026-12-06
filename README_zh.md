@@ -188,6 +188,74 @@ fnine/
 
 ## API 概览
 
+### Edge 应用与 Tailscale HTTPS
+
+Fnine 可作为 PWA 安装到 Edge。通过已有的 Tailscale HTTPS 地址打开书库；满足安装条件时点击导航栏的“安装应用”，也可从 Edge 菜单的“应用”入口安装。安装后从开始菜单启动，应用在独立窗口中打开。HTTPS 必须使用浏览器信任的证书；`http://localhost` 和回环地址可用于本机开发，普通局域网 HTTP 地址不具备完整 PWA 能力。
+
+PWA 只缓存应用静态资源和离线提示页，不缓存书籍正文、书库、接口数据或写入请求。断网时显示离线提示，保存操作会失败并保留现有错误反馈；恢复连接后重新加载。更新静态资源时 Service Worker 优先读取网络内容。
+
+已有 Tailscale 证书和代理且读写正常时，无需修改部署或给 Fnine 配置证书。Fnine 继续监听 HTTP，由 Tailscale Serve 终止 TLS。新部署示例（在运行 Fnine 的主机执行，Docker 用户使用映射到主机的端口）：
+
+```sh
+tailscale serve --bg http://127.0.0.1:3000
+tailscale serve status
+```
+
+使用状态输出中的 HTTPS 地址访问。其他 HTTPS 代理应保留原始 `Host` 并设置 `X-Forwarded-Proto: https`。验收时在 HTTPS 页面上传测试 EPUB，保存进度、添加/修改/删除书签和批注，再刷新确认数据保留；从 Edge 安装并重新启动，验证仍可阅读和保存。已有正常代理不需要重复执行 Serve 配置命令。
+
+### 版本化 REST 与 OpenAPI
+
+新增 JSON 接口位于 `/api/v1`，机器可读规范为 `/openapi.json`，交互文档为 `/docs/`。Swagger UI 资源随程序打包，不依赖外网 CDN。原有网页和下表中的旧接口保持兼容。
+
+| 方法 | `/api/v1` 下的路径 | 功能 |
+| --- | --- | --- |
+| GET | `/books` | 书库列表，支持 `page`、`sort`、`status` |
+| GET | `/recent` | 最近阅读，没有进度时返回最近上传 |
+| GET | `/books/{id}` | 书籍元数据及相对封面/阅读链接 |
+| GET | `/books/{id}/toc` | 目录，可用 `lang=zh` 或 `en` |
+| GET | `/books/{id}/chapters/{chapter}` | 规范化纯文本及 EPUB 注释，可用 `lang` |
+| GET / PUT | `/books/{id}/progress` | 读取/保存进度，没有保存记录时 GET 返回 `null` |
+| PATCH | `/books/{id}/status` | 设置已读完状态，不修改阅读位置 |
+| GET / POST | `/books/{id}/bookmarks` | 分页查询/创建书签 |
+| PATCH / DELETE | `/books/{id}/bookmarks/{bid}` | 重命名/删除书签 |
+| GET / POST | `/books/{id}/annotations` | 分页查询/创建批注，可用 `chapter` 筛选 |
+| PATCH / DELETE | `/books/{id}/annotations/{aid}` | 编辑/删除批注 |
+
+列表每页 10 条，返回 `{items, page, page_size, total, pages}`；页码从 1 开始，超出末页回退到最后一页。书库排序 `sort` 支持 `uploaded`（默认）、`last_read`、`title`、`author`；`status` 支持 `all`（默认）、`unread`、`reading`、`finished`。接口语言默认 `zh`，不依赖网页设置。章节使用目录返回的原始、从 0 开始的 EPUB spine 索引；位置使用规范化正文中的 UTF-16 偏移比例（0–1），不是字节偏移。章节注释独立返回，不计入正文位置。
+
+```sh
+curl https://YOUR-HOST.ts.net/api/v1/books
+curl -X PUT https://YOUR-HOST.ts.net/api/v1/books/BOOK-ID/progress \
+  -H 'Content-Type: application/json' -d '{"chapter":0,"position":0.5}'
+curl -X PATCH https://YOUR-HOST.ts.net/api/v1/books/BOOK-ID/status \
+  -H 'Content-Type: application/json' -d '{"finished":true}'
+```
+
+创建成功返回 201，删除成功返回无正文的 204；错误统一返回 `{"error":"..."}`。参数错误为 400，无效 JSON/字段为 400/422，不支持的媒体类型为 415，跨域写入为 403，不存在的对象为 404，不支持的方法为 405，超出请求限制（256 KiB）为 413，内部错误为 500。接口不开放上传或删除书籍、字体和全局设置管理；删除书签/批注直接执行，确认交互由调用方负责。
+
+### MCP
+
+MCP 地址为 `https://YOUR-HOST.ts.net/mcp`，传输方式选择 **Streamable HTTP**。在客户端添加远程 MCP 服务时填写该地址，无需令牌；客户端需要能够访问对应的 Tailscale 主机。此版本不提供 stdio、Prompts 或 Resources。
+
+提供 16 个工具：`list_books`、`get_book`、`get_recent`、`get_toc`、`get_chapter`、`get_progress`、`save_progress`、`set_status`、`list_bookmarks`、`create_bookmark`、`rename_bookmark`、`delete_bookmark`、`list_annotations`、`create_annotation`、`edit_annotation`、`delete_annotation`。工具通过协议发现参数 Schema；能力与版本化 REST 相同。
+
+调用示例：`get_chapter` 参数为 `{"book_id":"BOOK-ID","chapter":0,"lang":"zh"}`；`save_progress` 为 `{"book_id":"BOOK-ID","input":{"chapter":0,"position":0.5}}`；创建书签为 `{"book_id":"BOOK-ID","input":{"chapter":0,"position":0.5,"name":"我的书签"}}`。书签/批注工具使用 `bookmark_id` / `annotation_id` 指定对象；列表分页与语言参数位于顶层，写入内容放在 `input` 中。
+
+读取工具带只读标记，删除工具带破坏性操作标记并提示客户端先向用户确认。业务失败通过 MCP 工具错误结果返回。工具和网页共享校验、持久化、迁移与缓存逻辑；MCP 只在单次业务操作期间获取数据锁，握手、工具发现和持续连接不占用锁。
+
+网页、REST、MCP 均没有身份认证，沿用可信私网或认证代理的访问方式。不启用跨域 CORS；浏览器写入必须同源，没有 `Origin` 的程序客户端可以调用。
+
+Windows Edge 回归可执行：
+
+```powershell
+$env:FNINE_BROWSER = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'
+npm run test:browser
+```
+
+浏览器回归使用临时书库，覆盖四类删除的确认/取消、中英文提示、PWA Manifest/图标/安装事件、静态缓存、离线提示与本地交互文档。原生 Edge 安装窗口和实际 Tailscale 地址按上述步骤验收。
+
+### 现有接口
+
 | 方法   | 路径                                  | 说明                 |
 | ------ | ------------------------------------- | -------------------- |
 | `GET`  | `/`                                   | 书库首页             |

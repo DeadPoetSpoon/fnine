@@ -15,7 +15,8 @@ use crate::epub::parser::extract_metadata;
 use crate::error::AppError;
 use crate::state::AppState;
 
-#[derive(Deserialize)]
+#[derive(Clone, Copy, Deserialize, utoipa::ToSchema, rmcp::schemars::JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
 pub struct StatusInput {
     pub finished: bool,
 }
@@ -25,7 +26,12 @@ pub async fn set_status(
     Path(id): Path<String>,
     Json(input): Json<StatusInput>,
 ) -> Result<Json<serde_json::Value>, AppError> {
-    state.book(&id).await?;
+    update_status(&state, &id, input).await?;
+    Ok(Json(serde_json::json!({ "finished": input.finished })))
+}
+
+pub async fn update_status(state: &AppState, id: &str, input: StatusInput) -> Result<(), AppError> {
+    state.book(id).await?;
     let mut data = state.books.load().await?;
     let book = data
         .books
@@ -35,7 +41,7 @@ pub async fn set_status(
     book.finished = input.finished;
     state.books.save(&data).await?;
     state.invalidate_books_cache();
-    Ok(Json(serde_json::json!({ "finished": input.finished })))
+    Ok(())
 }
 
 /// POST /upload

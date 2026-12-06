@@ -96,48 +96,7 @@ pub async fn home(
     State(state): State<AppState>,
     Query(query): Query<HashMap<String, String>>,
 ) -> Result<Response, AppError> {
-    let mut books = state.load_books().await?;
-    let progress = state.load_progress().await?;
-    let recent = progress
-        .entries
-        .values()
-        .filter(|entry| books.iter().any(|book| book.id == entry.book_id))
-        .max_by_key(|entry| entry.updated_at)
-        .and_then(|entry| books.iter().find(|book| book.id == entry.book_id))
-        .cloned();
-    let sort = query
-        .get("sort")
-        .cloned()
-        .unwrap_or_else(|| "uploaded".into());
-    let status = query.get("status").cloned().unwrap_or_else(|| "all".into());
-    if !["uploaded", "last_read", "title", "author"].contains(&sort.as_str())
-        || !["all", "unread", "reading", "finished"].contains(&status.as_str())
-    {
-        return Err(AppError::BadRequest("Unsupported library filter".into()));
-    }
-    books.retain(|book| {
-        let entry = progress.entries.get(&book.id);
-        let finished = book.finished;
-        match status.as_str() {
-            "unread" => entry.is_none() && !finished,
-            "reading" => entry.is_some() && !finished,
-            "finished" => finished,
-            _ => true,
-        }
-    });
-    books.sort_by(|left, right| {
-        let ordering = match sort.as_str() {
-            "title" => left.title.to_lowercase().cmp(&right.title.to_lowercase()),
-            "author" => left.author.to_lowercase().cmp(&right.author.to_lowercase()),
-            "last_read" => progress
-                .entries
-                .get(&right.id)
-                .map(|entry| entry.updated_at)
-                .cmp(&progress.entries.get(&left.id).map(|entry| entry.updated_at)),
-            _ => right.uploaded_at.cmp(&left.uploaded_at),
-        };
-        ordering.then_with(|| left.id.cmp(&right.id))
-    });
+    let (books, recent, sort, status) = filtered_books(&state, &query).await?;
     let (t, theme) = load_translations(&query);
     let tmpl = IndexTemplate {
         books: &books,
@@ -254,4 +213,53 @@ pub async fn cover_image(
         .header("Cache-Control", "public, max-age=86400")
         .body(axum::body::Body::from(bytes))
         .unwrap())
+}
+
+pub async fn filtered_books(
+    state: &AppState,
+    query: &HashMap<String, String>,
+) -> Result<(Vec<Book>, Option<Book>, String, String), AppError> {
+    let mut books = state.load_books().await?;
+    let progress = state.load_progress().await?;
+    let recent = progress
+        .entries
+        .values()
+        .filter(|entry| books.iter().any(|book| book.id == entry.book_id))
+        .max_by_key(|entry| entry.updated_at)
+        .and_then(|entry| books.iter().find(|book| book.id == entry.book_id))
+        .cloned();
+    let sort = query
+        .get("sort")
+        .cloned()
+        .unwrap_or_else(|| "uploaded".into());
+    let status = query.get("status").cloned().unwrap_or_else(|| "all".into());
+    if !["uploaded", "last_read", "title", "author"].contains(&sort.as_str())
+        || !["all", "unread", "reading", "finished"].contains(&status.as_str())
+    {
+        return Err(AppError::BadRequest("Unsupported library filter".into()));
+    }
+    books.retain(|book| {
+        let entry = progress.entries.get(&book.id);
+        let finished = book.finished;
+        match status.as_str() {
+            "unread" => entry.is_none() && !finished,
+            "reading" => entry.is_some() && !finished,
+            "finished" => finished,
+            _ => true,
+        }
+    });
+    books.sort_by(|left, right| {
+        let ordering = match sort.as_str() {
+            "title" => left.title.to_lowercase().cmp(&right.title.to_lowercase()),
+            "author" => left.author.to_lowercase().cmp(&right.author.to_lowercase()),
+            "last_read" => progress
+                .entries
+                .get(&right.id)
+                .map(|entry| entry.updated_at)
+                .cmp(&progress.entries.get(&left.id).map(|entry| entry.updated_at)),
+            _ => right.uploaded_at.cmp(&left.uploaded_at),
+        };
+        ordering.then_with(|| left.id.cmp(&right.id))
+    });
+    Ok((books, recent, sort, status))
 }

@@ -5,8 +5,10 @@ mod epub;
 mod error;
 mod handlers;
 mod i18n;
+mod mcp;
 mod middleware;
 mod pagination;
+mod services;
 mod state;
 #[cfg(test)]
 mod tests;
@@ -17,6 +19,8 @@ use axum::{Router, routing::get, routing::post};
 use state::AppState;
 use tower_http::limit::RequestBodyLimitLayer;
 use tower_http::services::ServeDir;
+use utoipa::OpenApi;
+use utoipa_swagger_ui::SwaggerUi;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -41,7 +45,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn router(state: AppState) -> Router {
+    let mcp = mcp::service(state.clone());
     Router::new()
+        .nest("/api/v1", handlers::api_v1::router())
+        .route_service("/mcp", mcp)
+        .merge(SwaggerUi::new("/docs").url("/openapi.json", handlers::api_v1::ApiDoc::openapi()))
+        .route_service(
+            "/manifest.webmanifest",
+            tower_http::services::ServeFile::new("static/manifest.webmanifest"),
+        )
+        .route_service(
+            "/sw.js",
+            tower_http::services::ServeFile::new("static/sw.js"),
+        )
         // ── Pages ──────────────────────────────────────
         .route("/", get(handlers::library::home))
         .route("/upload", get(handlers::library::upload_form))

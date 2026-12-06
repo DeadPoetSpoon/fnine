@@ -4,7 +4,11 @@
         <meta charset="UTF-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />
         <title>Fnine</title>
+        <meta name="theme-color" content="#263348" />
+        <link rel="manifest" href="/manifest.webmanifest" />
+        <link rel="icon" type="image/png" href="/static/icons/icon-192.png" />
         <link rel="stylesheet" href="/static/css/style.css" />
+        <script src="/static/js/app.js" defer></script>
     </head>
     <body>
         <nav class="navbar">
@@ -13,6 +17,7 @@
                     >📚 Fnine</a
                 >
                 <div class="nav-links">
+                    <button type="button" class="btn btn-secondary btn-sm" id="install-app" hidden>{{ t.get("nav.install") }}</button>
                     <a href="/?lang={{ t.lang() }}&theme={{ theme }}"
                         >{{ t.get("nav.home") }}</a
                     >

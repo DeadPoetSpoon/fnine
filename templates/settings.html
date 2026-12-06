@@ -74,7 +74,7 @@
 
     </form>
 </div>
-{% for font in fonts %}<form method="post" action="/settings/fonts/delete" class="font-delete"><input type="hidden" name="name" value="{{ font.id }}"><span>{{ font.name }}</span> <button class="btn btn-secondary" type="submit">{{ t.get("book.delete") }}</button></form>{% endfor %}
+{% for font in fonts %}<form method="post" action="/settings/fonts/delete" class="font-delete" data-delete-confirm="{{ t.get("settings.delete_confirm") }}" data-delete-name="{{ font.name }}"><input type="hidden" name="name" value="{{ font.id }}"><span>{{ font.name }}</span> <button class="btn btn-secondary" type="submit">{{ t.get("book.delete") }}</button></form>{% endfor %}
 
 <form id="font-upload-form" action="/settings/fonts" method="post" enctype="multipart/form-data" hidden>
     <input type="file" id="font-upload-input" name="font" accept=".ttf,.woff2" onchange="this.form.submit()">

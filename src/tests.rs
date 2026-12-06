@@ -13,6 +13,8 @@ use http_body_util::BodyExt;
 use std::io::Write;
 use tower::ServiceExt;
 
+mod integrations;
+
 fn fixture(path: &std::path::Path, version: &str, chapter: &str, notes: &str) {
     fixture_with_titles(
         path,

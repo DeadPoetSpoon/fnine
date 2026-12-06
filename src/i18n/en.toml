@@ -2,6 +2,7 @@
 home = "Library"
 upload = "Upload"
 settings = "Settings"
+install = "Install app"
 
 [book]
 progress = "Reading Progress"
@@ -12,7 +13,7 @@ uploaded = "Uploaded"
 start_reading = "Start Reading"
 download = "Download"
 delete = "Delete"
-delete_confirm = "Are you sure you want to delete this book?"
+delete_confirm = "Delete this book and its reading progress, bookmarks and annotations?"
 upload_title = "Upload EPUB"
 upload_hint = "Supports .epub format (EPUB 2 / EPUB 3)"
 upload_btn = "Upload"
@@ -42,6 +43,7 @@ saved = "Saved"
 save_failed = "Unable to save. Please retry; check your connection."
 
 [annotation]
+delete_confirm = "Delete this annotation?"
 empty = "No annotations yet"
 title = "Annotations & Notes"
 add = "Annotate"
@@ -59,6 +61,7 @@ review = "Location needs review; your note is preserved."
 chapter = "Chapter"
 
 [settings]
+delete_confirm = "Delete this font?"
 language = "Language"
 light = "Light"
 dark = "Dark"

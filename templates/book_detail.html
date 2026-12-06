@@ -21,7 +21,7 @@
             <button type="button" class="btn btn-secondary" data-book-id="{{ book.id }}" data-book-status="{% if book.finished %}false{% else %}true{% endif %}" {% if !book.finished %}data-confirm="{{ t.get("book.finish_confirm") }}"{% endif %}>{% if book.finished %}{{ t.get("book.mark_reading") }}{% else %}{{ t.get("book.mark_finished") }}{% endif %}</button><span class="status-message" role="status" data-error="{{ t.get("reader.save_failed") }}"></span>
             <a href="/book/{{ book.id }}/read?lang={{ t.lang() }}&theme={{ theme }}" class="btn btn-primary btn-lg">📖 {{ t.get("book.start_reading") }}</a>
             <a href="/book/{{ book.id }}/download" class="btn btn-secondary btn-lg" download>⬇ {{ t.get("book.download") }}</a>
-            <form action="/book/{{ book.id }}/delete?lang={{ t.lang() }}&theme={{ theme }}" method="post" onsubmit="return confirm('{{ t.get("book.delete_confirm") }}')" style="display: inline">
+            <form action="/book/{{ book.id }}/delete?lang={{ t.lang() }}&theme={{ theme }}" method="post" data-delete-confirm="{{ t.get("book.delete_confirm") }}" data-delete-name="{{ book.title }}" style="display: inline">
                 <button type="submit" class="btn btn-danger btn-lg">🗑 {{ t.get("book.delete") }}</button>
             </form>
         </div>
@@ -52,7 +52,7 @@
             <div class="entry-footer annotation-footer">
             <span class="annotation-meta" title="{{ t.get("annotation.chapter") }} {{ a.chapter + 1 }} · {{ a.created_at }}">{{ t.get("annotation.chapter") }} {{ a.chapter + 1 }} · {{ a.created_at }}</span>
             <button type="button" class="btn-icon action-icon annotation-edit-toggle" aria-label="{{ t.get("annotation.edit") }}" title="{{ t.get("annotation.edit") }}" aria-expanded="false" aria-controls="annotation-edit-{{ a.id }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 3 5 5-12 12H4v-5L16 3ZM14 5l5 5"/></svg></button>
-            <form action="/api/book/{{ book.id }}/annotations/{{ a.id }}?lang={{ t.lang() }}&theme={{ theme }}&annotation_page={{ annotations.page }}&bookmark_page={{ bookmark_page }}" method="post" class="annotation-delete-form">
+            <form action="/api/book/{{ book.id }}/annotations/{{ a.id }}?lang={{ t.lang() }}&theme={{ theme }}&annotation_page={{ annotations.page }}&bookmark_page={{ bookmark_page }}" method="post" class="annotation-delete-form" data-delete-confirm="{{ t.get("annotation.delete_confirm") }}" data-delete-name="{{ a.selected_text }}">
                 <button type="submit" class="btn-icon action-icon action-delete" aria-label="{{ t.get("book.delete") }}" title="{{ t.get("book.delete") }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
             </form>
             </div>

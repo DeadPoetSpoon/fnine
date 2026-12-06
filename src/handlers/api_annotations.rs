@@ -11,14 +11,23 @@ use crate::db::annotations::Annotation;
 use crate::error::AppError;
 use crate::state::AppState;
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema, rmcp::schemars::JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
 pub struct CreateAnnotationInput {
+    /// Original zero-based EPUB spine index returned by the TOC.
     pub chapter: u32,
+    /// Selection in canonical chapter text. A mismatch sets needs_review.
+    #[schema(max_length = 16384)]
     pub selected_text: String,
     #[serde(default)]
     pub note: Option<String>,
+    /// Normalized UTF-16 selection start; must be less than position_end.
+    #[schema(minimum = 0, maximum = 1)]
     pub position_start: f64,
+    /// Normalized UTF-16 selection end in canonical chapter text.
+    #[schema(minimum = 0, maximum = 1)]
     pub position_end: f64,
+    /// One of #ffee77, #a8e6a3, #a6d8ff, #ffb3c6.
     #[serde(default = "default_color")]
     pub color: String,
 }
@@ -27,7 +36,7 @@ fn default_color() -> String {
     "#ffee77".into()
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct AnnotationOutput {
     pub id: String,
     pub book_id: String,
@@ -63,9 +72,17 @@ pub async fn list_annotations(
     Path(book_id): Path<String>,
     Query(query): Query<HashMap<String, String>>,
 ) -> Result<Json<Vec<AnnotationOutput>>, AppError> {
-    let book = state.book(&book_id).await?;
-    crate::epub::migration::upgrade(&state, &book).await?;
-    let store = state.annotations_store(&book_id);
+    Ok(Json(list(&state, &book_id, &query).await?))
+}
+
+pub async fn list(
+    state: &AppState,
+    book_id: &str,
+    query: &HashMap<String, String>,
+) -> Result<Vec<AnnotationOutput>, AppError> {
+    let book = state.book(book_id).await?;
+    crate::epub::migration::upgrade(state, &book).await?;
+    let store = state.annotations_store(book_id);
     let data = store.load().await?;
     let chapter = query
         .get("chapter")
@@ -81,7 +98,7 @@ pub async fn list_annotations(
         .filter(|annotation| chapter.is_none_or(|chapter| annotation.chapter == chapter))
         .map(Into::into)
         .collect();
-    Ok(Json(list))
+    Ok(list)
 }
 
 pub async fn create_annotation(
@@ -89,8 +106,16 @@ pub async fn create_annotation(
     Path(book_id): Path<String>,
     Json(input): Json<CreateAnnotationInput>,
 ) -> Result<Json<AnnotationOutput>, AppError> {
-    let book = state.book(&book_id).await?;
-    crate::epub::migration::upgrade(&state, &book).await?;
+    Ok(Json(create(&state, &book_id, input).await?))
+}
+
+pub async fn create(
+    state: &AppState,
+    book_id: &str,
+    input: CreateAnnotationInput,
+) -> Result<AnnotationOutput, AppError> {
+    let book = state.book(book_id).await?;
+    crate::epub::migration::upgrade(state, &book).await?;
     if input.chapter >= book.chapter_count {
         return Err(AppError::BadRequest("Chapter out of range".into()));
     }
@@ -104,10 +129,7 @@ pub async fn create_annotation(
     if let Some(note) = &input.note {
         crate::validation::text(note)?;
     }
-    let canonical = state
-        .chapter(&book_id, input.chapter as usize)
-        .await?
-        .text();
+    let canonical = state.chapter(book_id, input.chapter as usize).await?.text();
     let total = canonical.encode_utf16().count();
     let start_units = (input.position_start * total as f64).round() as usize;
     let end_units = (input.position_end * total as f64).round() as usize;
@@ -136,7 +158,7 @@ pub async fn create_annotation(
     let suffix = canonical[end..].chars().take(24).collect();
     let annotation = Annotation {
         id: Uuid::new_v4().to_string(),
-        book_id: book_id.clone(),
+        book_id: book_id.to_string(),
         chapter: input.chapter,
         selected_text: input.selected_text,
         note: input.note,
@@ -151,12 +173,12 @@ pub async fn create_annotation(
 
     let output = AnnotationOutput::from(annotation.clone());
 
-    let store = state.annotations_store(&book_id);
+    let store = state.annotations_store(book_id);
     let mut data = store.load().await?;
     data.annotations.push(annotation);
     store.save(&data).await?;
 
-    Ok(Json(output))
+    Ok(output)
 }
 
 pub async fn delete_annotation(
@@ -170,24 +192,15 @@ pub async fn delete_annotation(
     let theme = query.get("theme").map(|s| s.as_str()).unwrap_or("light");
     let page = crate::pagination::number(query.get("annotation_page"))?;
     let bookmark_page = crate::pagination::number(query.get("bookmark_page"))?;
-    let store = state.annotations_store(&book_id);
-    let mut data = store.load().await?;
-    if !data
-        .annotations
-        .iter()
-        .any(|annotation| annotation.id == aid)
-    {
-        return Err(AppError::NotFound("Annotation not found".into()));
-    }
-    data.annotations.retain(|a| a.id != aid);
-    store.save(&data).await?;
+    delete(&state, &book_id, &aid).await?;
 
     Ok(Redirect::to(&format!(
         "/book/{book_id}?lang={lang}&theme={theme}&annotation_page={page}&bookmark_page={bookmark_page}&tab=annotations"
     )))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::ToSchema, rmcp::schemars::JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
 pub struct EditAnnotationInput {
     pub note: Option<String>,
     pub color: String,
@@ -198,14 +211,23 @@ pub async fn edit_annotation(
     Path((book_id, aid)): Path<(String, String)>,
     Json(input): Json<EditAnnotationInput>,
 ) -> Result<Json<AnnotationOutput>, AppError> {
-    let book = state.book(&book_id).await?;
-    crate::epub::migration::upgrade(&state, &book).await?;
-    crate::validation::id(&aid)?;
+    Ok(Json(edit(&state, &book_id, &aid, input).await?))
+}
+
+pub async fn edit(
+    state: &AppState,
+    book_id: &str,
+    aid: &str,
+    input: EditAnnotationInput,
+) -> Result<AnnotationOutput, AppError> {
+    let book = state.book(book_id).await?;
+    crate::epub::migration::upgrade(state, &book).await?;
+    crate::validation::id(aid)?;
     crate::validation::color(&input.color)?;
     if let Some(note) = &input.note {
         crate::validation::text(note)?;
     }
-    let store = state.annotations_store(&book_id);
+    let store = state.annotations_store(book_id);
     let mut data = store.load().await?;
     let annotation = data
         .annotations
@@ -216,5 +238,22 @@ pub async fn edit_annotation(
     annotation.color = input.color;
     let output = annotation.clone().into();
     store.save(&data).await?;
-    Ok(Json(output))
+    Ok(output)
+}
+
+pub async fn delete(state: &AppState, book_id: &str, aid: &str) -> Result<(), AppError> {
+    state.book(book_id).await?;
+    crate::validation::id(aid)?;
+    let store = state.annotations_store(book_id);
+    let mut data = store.load().await?;
+    if !data
+        .annotations
+        .iter()
+        .any(|annotation| annotation.id == aid)
+    {
+        return Err(AppError::NotFound("Annotation not found".into()));
+    }
+    data.annotations.retain(|a| a.id != aid);
+    store.save(&data).await?;
+    Ok(())
 }
