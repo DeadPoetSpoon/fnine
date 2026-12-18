@@ -9,28 +9,23 @@
         <link rel="icon" type="image/svg+xml" href="/static/icons/fnine.svg" />
         <link rel="icon" type="image/png" href="/static/icons/icon-192.png" />
         <link rel="stylesheet" href="/static/css/style.css" />
+        {% block styles %}{% endblock %}
         <script src="/static/js/app.js" defer></script>
     </head>
     <body>
+        {% block navigation %}
         <nav class="navbar">
             <div class="nav-inner">
-                <a href="/?lang={{ t.lang() }}&theme={{ theme }}" class="brand"
-                    ><img src="/static/icons/fnine.svg" width="32" height="32" alt="" /> FNine</a
-                >
-                <div class="nav-links">
-                    <button type="button" class="btn btn-secondary btn-sm" id="install-app" hidden>{{ t.get("nav.install") }}</button>
-                    <a href="/?lang={{ t.lang() }}&theme={{ theme }}"
-                        >{{ t.get("nav.home") }}</a
-                    >
-                    <a href="/upload?lang={{ t.lang() }}&theme={{ theme }}"
-                        >{{ t.get("nav.upload") }}</a
-                    >
-                    <a href="/settings?lang={{ t.lang() }}&theme={{ theme }}"
-                        >{{ t.get("nav.settings") }}</a
-                    >
-                </div>
+                <a href="/?lang={{ t.lang() }}&theme={{ theme }}" class="brand">
+                    <img src="/static/icons/fnine.svg" width="32" height="32" alt=""> FNine
+                </a>
+                <a class="home-link" href="/?lang={{ t.lang() }}&theme={{ theme }}">{{ t.get("nav.home") }}</a>
+                <a href="/upload?lang={{ t.lang() }}&theme={{ theme }}">{{ t.get("nav.upload") }}</a>
+                <button type="button" class="btn btn-secondary" id="install-app" hidden>{{ t.get("nav.install") }}</button>
+                <a class="settings-link" href="/settings?lang={{ t.lang() }}&theme={{ theme }}"><svg class="icon" aria-hidden="true"><use href="/static/icons/ui.svg#settings"/></svg> {{ t.get("nav.settings") }}</a>
             </div>
         </nav>
+        {% endblock %}
 
         <main class="container">{% block content %}{% endblock %}</main>
     </body>

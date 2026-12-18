@@ -1,96 +1,94 @@
 {% extends "base.html" %}
-
+{% block styles %}<link rel="stylesheet" href="/static/css/forms.css">{% endblock %}
 {% block content %}
 <div class="settings-page">
+    <div class="settings-header">
+        <h1>{{ t.get("nav.settings") }}</h1>
+        <div id="mobile-install"></div>
+    </div>
     <form action="/settings?lang={{ t.lang() }}&theme={{ theme }}" method="post" class="settings-form">
-        <h2>{{ t.get("nav.settings") }}</h2>
-
-        <div class="form-group">
-            <label class="form-label">{{ t.get("settings.language") }}</label>
-            <div class="theme-options">
-                <label class="theme-option {% if settings.language == "zh" %}active{% endif %}">
-                    <input type="radio" name="language" value="zh" {% if settings.language == "zh" %}checked{% endif %}>
-                    <span>中文</span>
-                </label>
-                <label class="theme-option {% if settings.language == "en" %}active{% endif %}">
-                    <input type="radio" name="language" value="en" {% if settings.language == "en" %}checked{% endif %}>
-                    <span>English</span>
-                </label>
+        <div class="preferences">
+            <fieldset>
+                <legend>{{ t.get("settings.language") }}</legend>
+                <div class="choices">
+                    {% for (value, label) in [("zh", "中文"), ("en", "English")] %}
+                    <label class="choice">
+                        <input type="radio" name="language" value="{{ value }}" {% if settings.language == *value %}checked{% endif %}>
+                        <span lang="{{ value }}">{{ label }}</span>
+                    </label>
+                    {% endfor %}
+                </div>
+            </fieldset>
+            <fieldset>
+                <legend>{{ t.get("reader.theme") }}</legend>
+                <div class="choices themes">
+                    {% for (value, label) in [("light", "settings.light"), ("dark", "settings.dark"), ("sepia", "settings.sepia")] %}
+                    <label class="choice">
+                        <input type="radio" name="theme" value="{{ value }}" {% if settings.theme == *value %}checked{% endif %}>
+                        <span class="theme-sample" data-theme="{{ value }}" aria-hidden="true">Aa</span>
+                        {{ t.get(label) }}
+                    </label>
+                    {% endfor %}
+                </div>
+            </fieldset>
+            <fieldset>
+                <legend>{{ t.get("settings.font") }}</legend>
+                <div class="choices font-grid" id="font-options">
+                    <label class="choice">
+                        <input type="radio" name="font_family" value="" {% if settings.font_family.is_empty() %}checked{% endif %}>
+                        <span>{{ t.get("settings.browser_default") }}</span>
+                    </label>
+                    {% for font in fonts %}
+                    <label class="choice">
+                        <input type="radio" name="font_family" value="{{ font.id }}" {% if font.id == settings.font_family %}checked{% endif %}>
+                        <span>{{ font.name }}</span>
+                    </label>
+                    {% endfor %}
+                </div>
+            </fieldset>
+            <div class="size-row">
+                <label for="font-size">{{ t.get("settings.font_size") }}</label>
+                <output for="font-size" id="fs-val">{{ settings.font_size }}px</output>
+                <input type="range" id="font-size" name="font_size" value="{{ settings.font_size }}" min="12" max="32">
             </div>
         </div>
-
-        <div class="form-group">
-            <label class="form-label">{{ t.get("reader.theme") }}</label>
-            <div class="theme-options">
-                <label class="theme-option {% if settings.theme == "light" %}active{% endif %}">
-                    <input type="radio" name="theme" value="light" {% if settings.theme == "light" %}checked{% endif %}>
-                    <span class="theme-preview light"></span><span>{{ t.get("settings.light") }}</span>
-                </label>
-                <label class="theme-option {% if settings.theme == "dark" %}active{% endif %}">
-                    <input type="radio" name="theme" value="dark" {% if settings.theme == "dark" %}checked{% endif %}>
-                    <span class="theme-preview dark"></span><span>{{ t.get("settings.dark") }}</span>
-                </label>
-                <label class="theme-option {% if settings.theme == "sepia" %}active{% endif %}">
-                    <input type="radio" name="theme" value="sepia" {% if settings.theme == "sepia" %}checked{% endif %}>
-                    <span class="theme-preview sepia"></span><span>{{ t.get("settings.sepia") }}</span>
-                </label>
+        <section class="preview-pane">
+            <h2>{{ t.get("settings.preview") }}</h2>
+            <div id="reading-preview" data-theme="{{ settings.theme }}" style="font-size: {{ settings.font_size }}px">
+                <p>{{ t.get("settings.sample") }}</p>
+                <p>{{ t.get("settings.sample2") }}</p>
             </div>
-        </div>
-
-        <div class="form-group">
-            <label class="form-label">{{ t.get("settings.font") }}</label>
-            <div class="font-grid">
-                <label class="theme-option {% if settings.font_family.is_empty() %}active{% endif %}">
-                    <input type="radio" name="font_family" value="" {% if settings.font_family.is_empty() %}checked{% endif %}>
-                    <span class="font-preview">Aa</span>
-                    <span class="font-name">{{ t.get("settings.browser_default") }}</span>
-                </label>
-                {% for font in fonts %}
-                <label class="theme-option {% if font.id == settings.font_family %}active{% endif %}">
-                    <input type="radio" name="font_family" value="{{ font.id }}" {% if font.id == settings.font_family %}checked{% endif %}>
-                    <span class="font-preview">Aa</span>
-                    <span class="font-name">{{ font.name }}</span>
-                </label>
-                {% endfor %}
-                <button type="button" class="theme-option upload-font-btn" onclick="document.getElementById('font-upload-input').click()">
-                    <span class="font-preview">+</span>
-                    <span class="font-name">{{ t.get("nav.upload") }}</span>
-                </button>
-            </div>
-        </div>
-
-        <div class="form-group">
-            <label class="form-label" for="font-size">{{ t.get("settings.font_size") }}</label>
-            <div class="font-size-row">
-                <input type="range" id="font-size" name="font_size" value="{{ settings.font_size }}" min="12" max="32" oninput="document.getElementById('fs-val').textContent = this.value + 'px'">
-                <span class="font-size-value" id="fs-val">{{ settings.font_size }}px</span>
-            </div>
-        </div>
-
+            <p id="font-warning" role="status" data-error="{{ t.get("settings.font_failed") }}"></p>
+        </section>
         <div class="form-actions">
+            <a href="/" class="btn btn-secondary">{{ t.get("book.cancel") }}</a>
             <button type="submit" class="btn btn-primary">{{ t.get("settings.save") }}</button>
-            <a href="/?lang={{ t.lang() }}&theme={{ theme }}" class="btn btn-secondary">{{ t.get("book.cancel") }}</a>
         </div>
-
     </form>
+
+    <section class="font-management">
+        <div class="settings-header">
+            <div>
+                <h2>{{ t.get("settings.manage") }}</h2>
+                <p>{{ t.get("settings.font_hint") }}</p>
+            </div>
+            <form id="font-upload-form" action="/settings/fonts" method="post" enctype="multipart/form-data">
+                <label class="btn btn-secondary"><svg class="icon" aria-hidden="true"><use href="/static/icons/ui.svg#plus"/></svg> {{ t.get("settings.upload") }}
+                    <input type="file" id="font-upload-input" name="font" accept=".ttf,.woff2" required>
+                </label>
+            </form>
+        </div>
+        <p role="alert" id="font-error" data-error="{{ t.get("settings.font_error") }}"></p>
+        <div id="font-list">
+            {% for font in fonts %}
+            <form method="post" action="/settings/fonts/delete" class="font-delete" data-delete-confirm="{{ t.get("settings.delete_confirm") }}" data-delete-name="{{ font.name }}">
+                <input type="hidden" name="name" value="{{ font.id }}">
+                <span>{{ font.name }}</span>
+                <button class="btn action-delete" type="submit"><svg class="icon" aria-hidden="true"><use href="/static/icons/ui.svg#delete"/></svg> {{ t.get("book.delete") }}</button>
+            </form>
+            {% endfor %}
+        </div>
+    </section>
 </div>
-{% for font in fonts %}<form method="post" action="/settings/fonts/delete" class="font-delete" data-delete-confirm="{{ t.get("settings.delete_confirm") }}" data-delete-name="{{ font.name }}"><input type="hidden" name="name" value="{{ font.id }}"><span>{{ font.name }}</span> <button class="btn btn-secondary" type="submit">{{ t.get("book.delete") }}</button></form>{% endfor %}
-
-<form id="font-upload-form" action="/settings/fonts" method="post" enctype="multipart/form-data" hidden>
-    <input type="file" id="font-upload-input" name="font" accept=".ttf,.woff2" onchange="this.form.submit()">
-</form>
-
-<script>
-document.querySelectorAll('.theme-option input').forEach(function (radio) {
-    radio.addEventListener('change', function () {
-        var group = this.closest('.theme-options, .font-grid');
-        if (group) {
-            group.querySelectorAll('.theme-option').forEach(function (l) {
-                l.classList.remove('active');
-            });
-        }
-        this.closest('.theme-option').classList.add('active');
-    });
-});
-</script>
+<script defer src="/static/js/settings.js"></script>
 {% endblock %}

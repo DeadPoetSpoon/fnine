@@ -1,51 +1,25 @@
-{% extends "base.html" %} {% block content %}
-<form
-    action="/upload?lang={{ t.lang() }}&theme={{ theme }}"
-    method="post"
-    enctype="multipart/form-data"
-    class="upload-form"
->
-    <div class="form-group">
-        <label for="file-input" class="file-label">
-            <div class="file-dropzone">
-                <span class="file-icon">📂</span>
-                <p>{{ t.get("book.upload_title") }}</p>
-                <p class="file-hint">{{ t.get("book.upload_hint") }}</p>
-            </div>
-        </label>
-        <input
-            type="file"
-            id="file-input"
-            name="epub"
-            accept=".epub"
-            required
-            class="file-input"
-        />
-    </div>
+{% extends "base.html" %}
+{% block styles %}<link rel="stylesheet" href="/static/css/forms.css">{% endblock %}
+{% block content %}
+<form action="/upload?lang={{ t.lang() }}&theme={{ theme }}" method="post" enctype="multipart/form-data" class="upload-form">
+    <h1>{{ t.get("library.add") }}</h1>
+    <label class="file-dropzone">
+        <input type="file" id="file-input" name="epub" accept=".epub,application/epub+zip" required
+            aria-label="{{ t.get("book.choose") }}" aria-describedby="file-hint upload-error">
+        <span class="unselected"><svg class="icon" aria-hidden="true"><use href="/static/icons/ui.svg#upload"/></svg></span>
+        <span class="selected"><svg class="icon" aria-hidden="true"><use href="/static/icons/ui.svg#file"/></svg></span>
+        <strong class="unselected">{{ t.get("book.drop") }}</strong>
+        <strong id="file-name" class="selected" aria-live="polite"></strong>
+        <span class="btn btn-secondary unselected">{{ t.get("book.choose") }}</span>
+        <span class="btn btn-secondary selected">{{ t.get("book.replace") }}</span>
+        <span id="file-hint">{{ t.get("book.upload_hint") }}</span>
+    </label>
+    <button type="button" id="remove-file" class="btn action-delete" hidden><svg class="icon" aria-hidden="true"><use href="/static/icons/ui.svg#cross"/></svg> {{ t.get("book.remove") }}</button>
+    <p id="upload-error" role="alert" data-invalid="{{ t.get("book.invalid") }}" data-large="{{ t.get("book.large") }}" data-failed="{{ t.get("book.failed") }}"></p>
     <div class="form-actions">
-        <button type="submit" class="btn btn-primary">
-            {{ t.get("book.upload_btn") }}
-        </button>
-        <a
-            href="/?lang={{ t.lang() }}&theme={{ theme }}"
-            class="btn btn-secondary"
-            >{{ t.get("book.cancel") }}</a
-        >
+        <a href="/?lang={{ t.lang() }}&theme={{ theme }}" class="btn btn-secondary">{{ t.get("book.cancel") }}</a>
+        <button type="submit" class="btn btn-primary" data-busy="{{ t.get("book.busy") }}">{{ t.get("book.upload_btn") }}</button>
     </div>
 </form>
-<script>
-    document
-        .getElementById("file-input")
-        .addEventListener("change", function (e) {
-            var file = e.target.files[0];
-            if (file) {
-                var dz = document.querySelector(".file-dropzone");
-                dz.querySelector(".file-icon").textContent = "📚";
-                dz.querySelector("p").textContent = file.name;
-                dz.querySelector(".file-hint").textContent =
-                    (file.size / 1024 / 1024).toFixed(1) + " MB";
-                dz.classList.add("has-file");
-            }
-        });
-</script>
+<script src="/static/js/upload.js"></script>
 {% endblock %}

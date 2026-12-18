@@ -166,18 +166,23 @@ pub struct StatusOutput {
 }
 
 pub async fn books(state: &AppState, query: BookListQuery) -> Result<Page<BookOutput>, AppError> {
-    let mut params = HashMap::new();
-    if let Some(sort) = query.sort {
-        params.insert("sort".into(), sort);
-    }
-    if let Some(status) = query.status {
-        params.insert("status".into(), status);
-    }
-    let (books, _, _, _) = library::filtered_books(state, &params).await?;
-    Ok(Page::new(
-        books.into_iter().map(Into::into).collect(),
-        page(query.page)?,
-    ))
+    let library = state.load_books().await?;
+    let progress = state.load_progress().await?;
+    let (books, _) = library::filtered_books(
+        &library.items,
+        &progress,
+        query.sort.as_deref().unwrap_or("uploaded"),
+        query.status.as_deref().unwrap_or("all"),
+        "",
+    )?;
+    let page = Page::new(books, page(query.page)?);
+    Ok(Page {
+        items: page.items.into_iter().cloned().map(Into::into).collect(),
+        page: page.page,
+        pages: page.pages,
+        page_size: page.page_size,
+        total: page.total,
+    })
 }
 
 pub async fn book(state: &AppState, id: &str) -> Result<BookOutput, AppError> {

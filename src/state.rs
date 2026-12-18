@@ -9,8 +9,30 @@ use crate::db::settings::Settings;
 use crate::db::store::Store;
 use crate::epub::parser::{ChapterContent, ChapterEntry};
 use crate::error::AppError;
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
+
+/// One immutable snapshot per books.toml revision, shared by page and asset requests.
+pub struct BookIndex {
+    pub items: Vec<Book>,
+    by_id: HashMap<String, usize>,
+}
+
+impl BookIndex {
+    fn new(items: Vec<Book>) -> Self {
+        let by_id = items
+            .iter()
+            .enumerate()
+            .map(|(i, b)| (b.id.clone(), i))
+            .collect();
+        Self { items, by_id }
+    }
+
+    pub fn get(&self, id: &str) -> Option<&Book> {
+        self.by_id.get(id).map(|&index| &self.items[index])
+    }
+}
 
 #[derive(Clone)]
 pub struct AppState {
@@ -23,8 +45,8 @@ pub struct AppState {
     pub parsers: Arc<tokio::sync::Semaphore>,
     pub chapter_cache: Cache<String, Arc<ChapterContent>>,
     pub toc_cache: Cache<String, Vec<ChapterEntry>>,
-    pub books_cache: Cache<(), Vec<Book>>,
-    pub progress_cache: Cache<(), ProgressData>,
+    pub books_cache: Cache<(), Arc<BookIndex>>,
+    pub progress_cache: Cache<(), Arc<ProgressData>>,
     pub settings_cache: Cache<(), Settings>,
 }
 
@@ -173,8 +195,8 @@ impl AppState {
         crate::validation::id(id)?;
         self.load_books()
             .await?
-            .into_iter()
-            .find(|book| book.id == id)
+            .get(id)
+            .cloned()
             .ok_or_else(|| AppError::NotFound("Book not found".into()))
     }
 
@@ -306,21 +328,21 @@ impl AppState {
     // ── Cache-first read helpers ───────────────────────────────
 
     /// Load books list (cache-first).
-    pub async fn load_books(&self) -> Result<Vec<Book>, AppError> {
+    pub async fn load_books(&self) -> Result<Arc<BookIndex>, AppError> {
         if let Some(cached) = self.books_cache.get(&()) {
             return Ok(cached);
         }
-        let data = self.books.load().await?;
-        self.books_cache.insert((), data.books.clone());
-        Ok(data.books)
+        let index = Arc::new(BookIndex::new(self.books.load().await?.books));
+        self.books_cache.insert((), index.clone());
+        Ok(index)
     }
 
     /// Load reading progress (cache-first).
-    pub async fn load_progress(&self) -> Result<ProgressData, AppError> {
+    pub async fn load_progress(&self) -> Result<Arc<ProgressData>, AppError> {
         if let Some(cached) = self.progress_cache.get(&()) {
             return Ok(cached);
         }
-        let data = self.progress.load().await?;
+        let data = Arc::new(self.progress.load().await?);
         self.progress_cache.insert((), data.clone());
         Ok(data)
     }

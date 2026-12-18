@@ -1,71 +1,79 @@
-{% extends "base.html" %} {% block content %}
-{% if let Some(book) = recent %}<a class="continue-reading" href="/book/{{ book.id }}/read?lang={{ t.lang() }}&theme={{ theme }}">{{ t.get("library.continue") }}: {{ book.title }}</a>{% endif %}
-<form method="get" action="/" class="library-controls">
+{% extends "base.html" %}
+{% block styles %}<link rel="stylesheet" href="/static/css/library.css">{% endblock %}
+{% block content %}
+{% if let Some(last) = recent %}
+{% let book = last.book %}
+<section class="resume">
+    <a class="cover-frame" aria-label="{{ book.title }}" href="/book/{{ book.id }}?lang={{ t.lang() }}&theme={{ theme }}">
+        {% include "components/cover.html" %}
+    </a>
+    <div class="resume-info">
+        <p class="eyebrow"><svg class="icon" aria-hidden="true"><use href="/static/icons/ui.svg#pin"/></svg> {{ t.get("library.resume") }}</p>
+        <h2>{{ book.title }}</h2>
+        <p class="book-author">{{ book.author }}</p>
+        <p class="progress-caption">{{ last.position.chapter }} · {{ last.position.within }}</p>
+    </div>
+    <a class="btn btn-primary continue-reading" href="/book/{{ book.id }}/read?lang={{ t.lang() }}&theme={{ theme }}">{{ t.get("library.continue") }} <svg class="icon" aria-hidden="true"><use href="/static/icons/ui.svg#arrow"/></svg></a>
+</section>
+{% endif %}
+<div class="shelf-heading">
+    <h1>{{ t.get("library.heading") }}{% if total > 0 %} <span>{{ total }} {% if total == 1 %}{{ t.get("library.single") }}{% else %}{{ t.get("library.count") }}{% endif %}</span>{% endif %}</h1>
+    {% if total > 0 %}<a class="btn btn-secondary add-book" href="/upload?lang={{ t.lang() }}&theme={{ theme }}"><svg class="icon" aria-hidden="true"><use href="/static/icons/ui.svg#plus"/></svg> {{ t.get("library.add") }}</a>{% endif %}
+</div>
+{% if total == 0 %}
+<div class="empty-state">
+    <svg class="icon" aria-hidden="true"><use href="/static/icons/ui.svg#book"/></svg>
+    <h2>{{ t.get("library.empty") }}</h2>
+    <p>{{ t.get("library.empty_hint") }}</p>
+    <a href="/upload?lang={{ t.lang() }}&theme={{ theme }}" class="btn btn-primary"><svg class="icon" aria-hidden="true"><use href="/static/icons/ui.svg#plus"/></svg> {{ t.get("library.add") }}</a>
+</div>
+{% else %}
+<form method="get" action="/" class="library-controls" role="search">
     <input type="hidden" name="lang" value="{{ t.lang() }}">
     <input type="hidden" name="theme" value="{{ theme }}">
-    <div class="library-filter">
-        <label for="library-sort">{{ t.get("library.sort") }}</label>
-        <select id="library-sort" name="sort">
-            <option value="uploaded" {% if sort == "uploaded" %}selected{% endif %}>{{ t.get("library.uploaded") }}</option>
-            <option value="last_read" {% if sort == "last_read" %}selected{% endif %}>{{ t.get("library.last_read") }}</option>
-            <option value="title" {% if sort == "title" %}selected{% endif %}>{{ t.get("library.title") }}</option>
-            <option value="author" {% if sort == "author" %}selected{% endif %}>{{ t.get("library.author") }}</option>
-        </select>
+    <input type="hidden" name="status" value="{{ status }}">
+    <div class="search-field">
+        <input type="search" name="q" value="{{ q }}" placeholder="{{ t.get("library.search") }}" aria-label="{{ t.get("library.search") }}">
+        <button type="submit" class="btn-icon" aria-label="{{ t.get("library.submit") }}"><svg class="icon" aria-hidden="true"><use href="/static/icons/ui.svg#search"/></svg></button>
     </div>
-    <div class="library-filter">
-        <label for="library-status">{{ t.get("library.status") }}</label>
-        <select id="library-status" name="status">
-            <option value="all" {% if status == "all" %}selected{% endif %}>{{ t.get("library.all") }}</option>
-            <option value="unread" {% if status == "unread" %}selected{% endif %}>{{ t.get("library.unread") }}</option>
-            <option value="reading" {% if status == "reading" %}selected{% endif %}>{{ t.get("library.reading") }}</option>
-            <option value="finished" {% if status == "finished" %}selected{% endif %}>{{ t.get("library.finished") }}</option>
+    <label class="sort-filter">
+        <span>{{ t.get("library.sort") }}</span>
+        <select id="library-sort" name="sort" aria-label="{{ t.get("library.sort") }}">
+            {% for (value, label) in [("uploaded","library.uploaded"), ("last_read","library.last_read"), ("title","library.title"), ("author","library.author")] %}
+            <option value="{{ value }}" {% if sort == *value %}selected{% endif %}>{{ t.get(label) }}</option>
+            {% endfor %}
         </select>
-    </div>
-    <button class="btn btn-primary">{{ t.get("library.apply") }}</button>
+    </label>
+    <noscript><button class="btn btn-primary">{{ t.get("library.apply") }}</button></noscript>
 </form>
-{% if books.len() == 0 %}
+<nav id="library-status" class="status-tabs" aria-label="{{ t.get("library.status") }}">
+    {% for (key, label, count) in tabs %}
+    <a href="/?{{ filter_query }}&status={{ key }}" {% if status == *key %}aria-current="page"{% endif %}>{{ t.get(label) }} <span>{{ count }}</span></a>
+    {% endfor %}
+</nav>
+{% if !q.is_empty() && books.total > 0 %}
+<div class="search-summary"><span>{{ books.total }} {% if books.total == 1 %}{{ t.get("library.single") }}{% else %}{{ t.get("library.count") }}{% endif %}</span><a href="/?lang={{ t.lang() }}&theme={{ theme }}&sort={{ sort }}"><svg class="icon" aria-hidden="true"><use href="/static/icons/ui.svg#cross"/></svg> {{ t.get("library.clear") }}</a></div>
+{% endif %}
+{% if books.total == 0 %}
 <div class="empty-state">
-    <p>📖 {{ t.get("library.no_results") }}</p>
-    <a
-        href="/upload?lang={{ t.lang() }}&theme={{ theme }}"
-        class="btn btn-primary"
-        >{{ t.get("book.upload_btn") }}</a
-    >
+    <svg class="icon" aria-hidden="true"><use href="/static/icons/ui.svg#search"/></svg>
+    <p>{{ t.get("library.no_results") }}</p>
+    <a href="/?lang={{ t.lang() }}&theme={{ theme }}&sort={{ sort }}" class="btn btn-secondary">{{ t.get("library.clear") }}</a>
 </div>
 {% else %}
 <div class="book-grid">
-    {% for book in books %}
-    <div class="book-card">
-        <a
-            href="/book/{{ book.id }}?lang={{ t.lang() }}&theme={{ theme }}"
-            class="book-cover-link"
-        >
-            {% if book.cover_ext.is_some() %}
-            <img
-                src="/covers/{{ book.id }}"
-                alt="{{ book.title }}"
-                class="book-cover"
-                loading="lazy"
-            />
-            {% else %}
-            <div class="book-cover-placeholder">📘</div>
-            {% endif %}
-        </a>
-        <div class="book-info">
-            <h3 class="book-title">
-                <a
-                    href="/book/{{ book.id }}?lang={{ t.lang() }}&theme={{ theme }}"
-                    >{{ book.title }}</a
-                >
-            </h3>
-            <p class="book-author">{{ book.author }}</p>
-            <div class="book-meta">
-                <span
-                    >{{ book.chapter_count }} {{ t.get("book.chapters") }}</span
-                >
-            </div>
-        </div>
-    </div>
-    {% endfor %}
+    {% for book in books.items %}{% include "components/book_card.html" %}{% endfor %}
 </div>
-{% endif %} {% endblock %}
+{% if books.pages > 1 %}
+<nav class="pagination shelf-pages" aria-label="{{ t.get("library.pages") }}">
+    {% if books.page > 1 %}<a aria-label="{{ t.get("pagination.previous") }}" href="/?{{ filter_query }}&status={{ status }}&page={{ books.page - 1 }}"><svg class="icon" aria-hidden="true"><use href="/static/icons/ui.svg#prev"/></svg></a>{% endif %}
+    <span class="compact-pages">{{ books.page }} / {{ books.pages }}</span>
+    {% for n in numbers %}
+    <a {% if *n == books.page %}aria-current="page"{% endif %} href="/?{{ filter_query }}&status={{ status }}&page={{ n }}">{{ n }}</a>
+    {% endfor %}
+    {% if books.page < books.pages %}<a aria-label="{{ t.get("pagination.next") }}" href="/?{{ filter_query }}&status={{ status }}&page={{ books.page + 1 }}"><svg class="icon" aria-hidden="true"><use href="/static/icons/ui.svg#next"/></svg></a>{% endif %}
+</nav>
+{% endif %}
+{% endif %}
+{% endif %}
+{% endblock %}

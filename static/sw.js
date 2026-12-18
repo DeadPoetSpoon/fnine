@@ -1,5 +1,7 @@
-const CACHE = "fnine-shell-v4";
+const CACHE = "fnine-shell-v5";
 const ASSETS = [
+  "/static/css/library.css", "/static/css/reader.css", "/static/css/forms.css",
+  "/static/js/upload.js", "/static/js/settings.js", "/static/icons/ui.svg",
   "/static/css/style.css", "/static/js/app.js", "/static/js/reader.js",
   "/static/js/bookmarks.js", "/static/js/book-status.js", "/static/js/book-detail.js",
   "/static/js/annotations.js", "/static/icons/icon-192.png", "/static/icons/icon-512.png",

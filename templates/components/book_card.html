@@ -1,20 +1,12 @@
-<div class="book-card">
-    <a href="/book/{{ book.id }}" class="book-cover-link">
-        {% if book.cover_ext.is_some() %}
-        <img
-            src="/covers/{{ book.id }}"
-            alt="{{ book.title }}"
-            class="book-cover"
-            loading="lazy"
-        />
-        {% else %}
-        <div class="book-cover-placeholder">📘</div>
-        {% endif %}
+<article class="book-card">
+    <a href="/book/{{ book.id }}?lang={{ t.lang() }}&theme={{ theme }}" class="book-cover-link" aria-label="{{ book.title }}">
+        <span class="cover-frame">{% include "cover.html" %}</span>
+        <h2 class="book-title" title="{{ book.title }}">{{ book.title }}</h2>
     </a>
-    <div class="book-info">
-        <h3 class="book-title">
-            <a href="/book/{{ book.id }}">{{ book.title }}</a>
-        </h3>
-        <p class="book-author">{{ book.author }}</p>
-    </div>
-</div>
+    <p class="book-author" title="{{ book.author }}">{{ book.author }}</p>
+    {% if book.finished %}
+    <span class="book-state"><svg class="icon" aria-hidden="true"><use href="/static/icons/ui.svg#check"/></svg> {{ t.get("library.finished") }}</span>
+    {% else if progress.entries.contains_key(book.id.as_str()) %}
+    <span class="book-state reading"><svg class="icon" aria-hidden="true"><use href="/static/icons/ui.svg#book"/></svg> {{ t.get("library.reading") }}</span>
+    {% endif %}
+</article>

@@ -12,6 +12,7 @@
   const input = document.getElementById("bookmark-name");
   const error = document.getElementById("bookmark-error");
   const reader = document.getElementById("reader-app");
+  const firstChapter = Number(document.getElementById("book-entries")?.dataset.firstChapter || 0);
   const preferences = new URLSearchParams({ lang: document.documentElement.lang, theme: document.documentElement.dataset.theme });
   const endpoint = "/api/book/" + bookId + "/bookmarks";
   let page = reader ? 1 : Number(new URL(location.href).searchParams.get("bookmark_page")) || 1;
@@ -82,7 +83,9 @@
         footer.className = "entry-footer bookmark-footer";
         const meta = document.createElement("span");
         meta.className = "annotation-meta";
-        meta.textContent = Math.round(bookmark.position * 100) + "% · " + new Date(bookmark.created_at).toLocaleString(document.documentElement.lang);
+        meta.textContent = panel.dataset.chapter.replace("{}", Math.max(1, bookmark.chapter - firstChapter + 1))
+          + " · " + panel.dataset.within.replace("{}", Math.round(bookmark.position * 100)) + " · "
+          + new Date(bookmark.created_at).toLocaleDateString(document.documentElement.lang, { month: "short", day: "numeric" });
         meta.title = meta.textContent;
         footer.append(meta, action(panel.dataset.rename, "m16 3 5 5-12 12H4v-5L16 3ZM14 5l5 5", function () { openEditor(bookmark); }), action(panel.dataset.delete, "M6 6l12 12M18 6 6 18", async function (event) {
           if (!window.fnineConfirmDelete(panel.dataset.deleteConfirm, bookmark.name)) return;
@@ -99,7 +102,9 @@
       }
       status.textContent = data.total ? "" : panel.dataset.empty;
       document.getElementById("bookmarks-page").textContent = page + " / " + pages + " · " + panel.dataset.total + " " + data.total;
+      panel.querySelector(".pagination").hidden = pages <= 1;
       if (!reader) {
+        document.getElementById("bookmark-count").textContent = data.total;
         const url = new URL(location.href);
         url.searchParams.set("bookmark_page", page);
         history.replaceState(null, "", url);

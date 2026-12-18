@@ -14,6 +14,8 @@
   const annotationDialog = document.getElementById("annotation-dialog");
   const annotateButton = document.getElementById("annotate-selection");
   const canonicalText = content.textContent;
+  const heading = app.querySelector(".chapter-content h1");
+  if (canonicalText.trimStart().split("\n", 1)[0].trim() === heading.textContent.trim()) heading.hidden = true;
   let restoring = true;
   let selectionRange;
   let noteTrigger;
@@ -45,26 +47,45 @@
     if (saved) messageTimer = setTimeout(function () { status.hidden = true; status.textContent = ""; }, 1800);
   }
 
-  let sidebarOpen = !window.matchMedia("(max-width: 767px)").matches;
-  try {
-    const stored = localStorage.getItem("fnine-sidebar");
-    if (stored) sidebarOpen = stored === "visible";
-  } catch (_) {}
+  const mobile = window.matchMedia("(max-width: 767px)");
+  const shade = app.querySelector(".toc-shade");
+  const toolbar = app.querySelector(".reader-toolbar");
+  const main = app.querySelector(".reader-main");
+  let desktopOpen = true;
+  let sidebarOpen;
+  try { desktopOpen = localStorage.getItem("fnine-sidebar") !== "hidden"; } catch (_) {}
 
   function setSidebar(open, focus) {
     sidebarOpen = open;
+    const modal = open && mobile.matches;
     sidebar.hidden = !open;
     sidebar.classList.toggle("open", open);
-    tocButton.hidden = open;
-    tocButton.style.display = open ? "none" : "inline-block";
+    shade.hidden = !modal;
+    toolbar.inert = main.inert = modal;
+    document.body.classList.toggle("drawer-open", modal);
+    sidebar.setAttribute("role", modal ? "dialog" : "complementary");
+    if (modal) sidebar.setAttribute("aria-modal", "true");
+    else sidebar.removeAttribute("aria-modal");
     tocButton.setAttribute("aria-expanded", String(open));
-    try { localStorage.setItem("fnine-sidebar", open ? "visible" : "hidden"); } catch (_) {}
+    tocButton.setAttribute("aria-label", open ? tocButton.dataset.close : tocButton.dataset.open);
+    if (!mobile.matches && focus) {
+      desktopOpen = open;
+      try { localStorage.setItem("fnine-sidebar", open ? "visible" : "hidden"); } catch (_) {}
+    }
     if (focus) {
-      if (open) sidebar.querySelector("button").focus();
-      else tocButton.focus();
+      if (open) sidebar.querySelector('[aria-pressed="true"]').focus({ preventScroll: true });
+      else tocButton.focus({ preventScroll: true });
+    }
+    if (open) {
+      const active = sidebar.querySelector(".toc-item.active");
+      if (active) sidebar.scrollTop = Math.max(0, active.offsetTop - sidebar.clientHeight / 3);
     }
   }
-  setSidebar(sidebarOpen, false);
+  tocButton.dataset.open = tocButton.getAttribute("aria-label");
+  tocButton.dataset.close = sidebar.querySelector('[data-action="hide-sidebar"]').getAttribute("aria-label");
+  function syncLayout() { setSidebar(!mobile.matches && desktopOpen, false); }
+  syncLayout();
+  mobile.addEventListener("change", syncLayout);
 
   async function toggleFullscreen() {
     try {
@@ -76,7 +97,7 @@
   document.addEventListener("click", function (event) {
     const action = event.target.closest("[data-action]")?.dataset.action;
     if (action === "hide-sidebar") setSidebar(false, true);
-    if (action === "open-toc") setSidebar(true, true);
+    if (action === "open-toc") setSidebar(!sidebarOpen, true);
     if (action === "toggle-fullscreen") toggleFullscreen();
     if (action === "cancel-annotation") annotationDialog.close();
     const reference = event.target.closest("[data-note]");
@@ -99,9 +120,9 @@
   noteDialog.addEventListener("close", function () { noteTrigger?.focus({ preventScroll: true }); });
 
   document.addEventListener("keydown", function (event) {
-    if (document.querySelector("dialog[open]")) return;
+    if (document.querySelector("dialog[open], .more-menu[open]")) return;
     if (event.key === "Escape" && sidebarOpen) { setSidebar(false, true); return; }
-    if (event.target.closest("input, textarea, select, button, a, [contenteditable]") || event.altKey || event.ctrlKey || event.metaKey || window.getSelection()?.toString()) return;
+    if ((mobile.matches && sidebarOpen) || event.target.closest("input, textarea, select, button, a, summary, [contenteditable]") || event.altKey || event.ctrlKey || event.metaKey || window.getSelection()?.toString()) return;
     const selector = event.key === "ArrowRight" ? ".reader-nav a.btn-primary" : event.key === "ArrowLeft" ? ".reader-nav a.btn-secondary" : null;
     if (selector) {
       const link = document.querySelector(selector);
@@ -287,7 +308,10 @@
       if (!response.ok) throw new Error("annotation load failed");
       annotations = await response.json();
       renderHighlights();
-    } catch (_) { message(true); }
+    } catch (_) {
+      message(true);
+      status.textContent = status.dataset.loadError;
+    }
     if (document.fonts) {
       try { await document.fonts.ready; } catch (_) {}
     }

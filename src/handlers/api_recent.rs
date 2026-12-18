@@ -2,7 +2,6 @@ use axum::Json;
 use axum::extract::State;
 use serde::Serialize;
 
-use crate::db::progress::ProgressEntry;
 use crate::error::AppError;
 use crate::state::AppState;
 
@@ -37,36 +36,29 @@ pub async fn recent(state: &AppState) -> Result<RecentBookOutput, AppError> {
     let books = state.load_books().await?;
 
     // Find the most recently updated progress entry
-    let latest: Option<&ProgressEntry> = progress_data
+    let latest = progress_data
         .entries
         .values()
-        .filter(|entry| books.iter().any(|book| book.id == entry.book_id))
-        .max_by_key(|e| e.updated_at);
+        .filter_map(|entry| books.get(&entry.book_id).map(|book| (book, entry)))
+        .max_by_key(|(_, e)| e.updated_at);
 
     match latest {
-        Some(entry) => {
-            let book = books
-                .iter()
-                .find(|b| b.id == entry.book_id)
-                .ok_or_else(|| AppError::NotFound("Book not found".into()))?;
-
-            Ok(RecentBookOutput {
-                title: book.title.clone(),
-                author: book.author.clone(),
-                cover_url: format!("/covers/{}", book.id),
-                progress: Some(RecentProgress {
-                    chapter: entry.chapter,
-                    position: entry.position,
-                    updated_at: entry.updated_at.to_rfc3339(),
-                    last_chapter: entry.last_chapter,
-                    last_position: entry.last_position,
-                }),
-                reader_url: format!("/book/{}/read", book.id),
-            })
-        }
+        Some((book, entry)) => Ok(RecentBookOutput {
+            title: book.title.clone(),
+            author: book.author.clone(),
+            cover_url: format!("/covers/{}", book.id),
+            progress: Some(RecentProgress {
+                chapter: entry.chapter,
+                position: entry.position,
+                updated_at: entry.updated_at.to_rfc3339(),
+                last_chapter: entry.last_chapter,
+                last_position: entry.last_position,
+            }),
+            reader_url: format!("/book/{}/read", book.id),
+        }),
         None => {
             // No reading progress yet – return the most recently uploaded book instead
-            let latest_book = books.iter().max_by_key(|b| b.uploaded_at);
+            let latest_book = books.items.iter().max_by_key(|b| b.uploaded_at);
 
             match latest_book {
                 Some(book) => Ok(RecentBookOutput {

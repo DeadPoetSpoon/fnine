@@ -12,8 +12,11 @@ pub struct Page<Item> {
 
 impl<Item> Page<Item> {
     pub fn new(items: Vec<Item>, requested: usize) -> Self {
+        Self::with_size(items, requested, 10)
+    }
+
+    pub fn with_size(items: Vec<Item>, requested: usize, page_size: usize) -> Self {
         let total = items.len();
-        let page_size = 10;
         let pages = total.div_ceil(page_size).max(1);
         let page = requested.clamp(1, pages);
         Self {

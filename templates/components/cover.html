@@ -1,0 +1,10 @@
+{% if book.cover_ext.is_some() %}
+<img class="book-cover" src="/covers/{{ book.id }}" alt="{{ book.title }}" loading="lazy">
+{% else %}
+{% let (tone, motif) = crate::handlers::library::cover_design(book) %}
+<span class="book-cover-placeholder tone-{{ tone }}" aria-hidden="true">
+    <strong>{{ book.title }}</strong>
+    <span>{{ book.author }}</span>
+    <svg class="cover-art" viewBox="0 0 200 105"><use href="/static/icons/ui.svg#cover-{{ motif }}"/></svg>
+</span>
+{% endif %}

@@ -42,8 +42,8 @@ async function checkReaderStatus(page, failed = false) {
     if (!toolbar) return false;
     const parent = toolbar.getBoundingClientRect();
     const bounds = status.getBoundingClientRect();
-    return bounds.width > 0 && bounds.height > 0 && bounds.left >= parent.left && bounds.right <= parent.right && bounds.top >= parent.top && bounds.bottom <= parent.bottom && parent.left >= 0 && parent.right <= window.innerWidth;
-  }), "Save status must fit inside the top reader toolbar");
+    return bounds.width > 0 && bounds.height > 0 && bounds.left >= parent.left && bounds.right <= parent.right && bounds.top >= parent.bottom && bounds.bottom <= window.innerHeight && parent.height === 52 && parent.right <= window.innerWidth;
+  }), "Save status must stay visible below the fixed-height toolbar without resizing it");
 }
 
 async function checkNotePosition(page) {
@@ -180,8 +180,8 @@ async function run() {
     const fontPath = [process.env.FNINE_TEST_FONT, "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf", "/usr/share/fonts/truetype/liberation2/LiberationSans-Regular.ttf", "/usr/share/fonts/ttf-ia-writer/iAWriterQuattroS-Regular.ttf", "C:/Windows/Fonts/arial.ttf"].find(function (candidate) { return candidate && fs.existsSync(candidate); });
     assert.ok(fontPath, "Set FNINE_TEST_FONT to a valid TTF file for font-loading coverage");
     await page.locator("#font-upload-input").setInputFiles(fontPath);
-    await page.waitForURL("**/settings");
     const customFont = page.locator('[name="font_family"]:not([value=""])').last();
+    await customFont.waitFor({ state: "attached" });
     const fontId = await customFont.getAttribute("value");
     assert.match(fontId, /^[0-9a-f-]{36}\.ttf$/);
     await customFont.locator("..").click();
@@ -331,9 +331,31 @@ async function run() {
     otherPage.on("pageerror", function (error) { errors.push(error.message); });
     let otherWrites = 0;
     otherContext.on("request", function (request) { if (new URL(request.url()).pathname === "/api/progress" && request.method() === "POST") otherWrites++; });
+    // Change both family and size so restoring a scroll percentage cannot pass.
+    const preferences = { language: "en", theme: "dark", font_family: "", font_size: "26" };
+    assert.ok((await otherContext.request.post(base + "/settings", { form: preferences })).ok());
     await otherPage.goto(base + bookPath + "/read");
     await otherPage.waitForFunction(function () { return !document.getElementById("save-progress-btn").disabled; });
     assert.equal(Number(await otherPage.locator("#reader-app").getAttribute("data-position")), saved.progress.position);
+    assert.ok(await otherPage.locator("#chapter-text").evaluate(function (text, position) {
+      const walker = document.createTreeWalker(text, NodeFilter.SHOW_TEXT);
+      let offset = Math.round(text.textContent.length * position);
+      while (walker.nextNode()) {
+        const node = walker.currentNode;
+        if (offset <= node.length) {
+          const range = document.createRange();
+          range.setStart(node, offset);
+          range.collapse(true);
+          const y = range.getBoundingClientRect().top;
+          return getComputedStyle(text).fontSize === "26px" && Math.abs(y - innerHeight * 0.3) < 2;
+        }
+        offset -= node.length;
+      }
+      return false;
+    }, saved.progress.position), "Restored text should stay at the reading line after a font and viewport change");
+    assert.ok((await otherContext.request.post(base + "/settings", {
+      form: { ...preferences, font_size: "18", font_family: fontId },
+    })).ok());
     await otherPage.evaluate(function () { window.scrollTo(0, 0); });
     await waitForProgressSave(otherPage, function () { return otherPage.locator("#save-progress-btn").click(); });
     const latest = await (await context.request.get(base + "/api/recent")).json();
@@ -346,7 +368,8 @@ async function run() {
     await page.waitForTimeout(700);
     assert.equal((await (await context.request.get(base + "/api/recent")).json()).progress.position, latest.progress.position);
     assert.equal(Number(await page.locator("#reader-app").getAttribute("data-position")), saved.progress.position);
-    assert.ok(await page.locator("#jump-progress-btn").evaluate(function (link) { return link.previousElementSibling.id === "save-progress-btn"; }));
+    assert.equal(await page.locator("#jump-progress-btn").isVisible(), false);
+    await page.locator(".reader-toolbar summary").click();
     await page.locator("#jump-progress-btn").click();
     await page.waitForFunction(function () { return !document.getElementById("save-progress-btn").disabled; });
     assert.equal(Number(await page.locator("#reader-app").getAttribute("data-position")), latest.progress.position);
@@ -476,18 +499,20 @@ async function run() {
       for (const width of [1280, 390, 320]) {
         await page.setViewportSize({ width, height: 900 });
         await checkSelect(page.locator("#library-sort"));
-        await checkSelect(page.locator("#library-status"));
+        assert.equal(await page.locator("#library-status a").count(), 4);
+        assert.equal(await page.locator("#library-status [aria-current]").count(), 1);
         assert.ok(await page.locator(".library-controls").evaluate(function (controls) {
-          const bottoms = Array.from(controls.querySelectorAll("select, button")).map(function (element) { return element.getBoundingClientRect().bottom; });
+          const bottoms = Array.from(controls.querySelectorAll("select, input[type=search]")).map(function (element) { return element.getBoundingClientRect().bottom; });
           return document.documentElement.scrollWidth <= window.innerWidth && (window.innerWidth <= 480 || Math.max(...bottoms) - Math.min(...bottoms) < 1);
         }));
       }
     }
-    await page.locator("#library-sort").focus();
-    await page.keyboard.press("ArrowDown");
-    await page.keyboard.press("Tab");
+    await page.locator("#library-sort").selectOption("last_read");
+    await page.waitForURL(/sort=last_read/);
     assert.equal(await page.locator("#library-sort").inputValue(), "last_read");
-    assert.ok(await page.locator("#library-status").evaluate(function (select) {
+    await page.locator("#library-sort").focus();
+    await page.keyboard.press("Tab");
+    assert.ok(await page.locator("#library-status a").first().evaluate(function (select) {
       return document.activeElement === select && getComputedStyle(select).outlineStyle !== "none";
     }));
     await page.emulateMedia({ forcedColors: "active" });
@@ -547,6 +572,8 @@ async function run() {
         assert.ok(checked, `No real EPUB note popup checked: ${filename}`);
       }
     }
+    await require("./shelf.cjs")(page, base, bookPath, fixture);
+    await page.setViewportSize({ width: 1280, height: 900 });
     await require("./app.cjs")(context, page, base, fixture, fontPath);
     assert.deepEqual(errors, []);
     console.log("Chromium checks passed: endnotes, fonts, preferences, annotations, manual progress, multi-device restore, bookmarks, pagination, manual completion, mobile layout, export removal, save failures.");

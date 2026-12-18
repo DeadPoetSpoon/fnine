@@ -22,10 +22,11 @@ The family bookshelf is the product's purpose. **The current version has no auth
 
 ## Features
 
-- EPUB 2/3 upload, metadata and cover extraction, library sorting and reading-status filters.
+- Choose or drop an EPUB 2/3 file to import its metadata and cover. Books without cover images use a jacket based on the title and author.
+- Search the library by title or author, filter by reading status, and sort results with 30 books per page.
 - A text-first chapter reader with a table of contents and footnote/endnote popups.
 - Manual progress saving, named bookmarks, editable highlights and notes, and independent finished status.
-- Chinese and English interfaces, light/dark/sepia themes, and custom TTF/WOFF2 fonts.
+- Chinese and English interfaces with a live preview of light, dark and sepia themes, custom TTF/WOFF2 fonts and font size.
 - Confirmation before deleting books, bookmarks, annotations, or fonts.
 - Edge PWA installation, versioned REST/OpenAPI, and remote MCP tools.
 - Local file storage and Docker images for Linux amd64 and arm64.

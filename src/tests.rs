@@ -822,7 +822,7 @@ async fn settings_validation_and_library_filters() {
     )
     .await;
     assert!(unread.contains("Fixture Book"));
-    assert!(!unread.contains("name=\"q\""));
+    assert!(unread.contains("name=\"q\""));
     assert!(!unread.contains("href=\"/search"));
     assert!(unread.contains("id=\"library-sort\""));
     assert!(unread.contains("id=\"library-status\""));
@@ -1530,6 +1530,18 @@ async fn reader_localizes_covers_and_redirects_skipped_first_parts() {
     .await;
     assert!(html.contains("1 / 1"));
     assert!(!html.contains("class=\"toc-item \""));
+    let saved = request(
+        &state,
+        "POST",
+        "/api/progress",
+        serde_json::json!({"book_id": id, "chapter": 1, "position": 0.43}),
+    )
+    .await;
+    assert_eq!(saved.status(), StatusCode::OK);
+    for url in ["/?lang=en".to_string(), format!("/book/{id}?lang=en")] {
+        let html = body(request(&state, "GET", &url, serde_json::Value::Null).await).await;
+        assert!(html.contains("Chapter 1 · 43% through chapter"));
+    }
     assert_eq!(
         request(
             &state,
@@ -1554,4 +1566,109 @@ async fn reader_localizes_covers_and_redirects_skipped_first_parts() {
     )
     .await;
     assert!(html.contains("no readable content"));
+}
+
+#[tokio::test]
+async fn web_shelf_searches_before_paging_and_keeps_api_pages_independent() {
+    let (_dir, state, _lock, id) = setup().await;
+    let mut data = state.books.load().await.unwrap();
+    let original = data.books[0].clone();
+    for i in 0..33 {
+        let mut book = original.clone();
+        book.id = uuid::Uuid::new_v4().to_string();
+        book.title = format!("江南 & 河岸 {i:02}");
+        book.author = "Writer + 著者".to_string();
+        book.finished = i == 32;
+        data.books.push(book);
+    }
+    state.books.save(&data).await.unwrap();
+    state.invalidate_books_cache();
+    let index = state.load_books().await.unwrap();
+    assert!(std::sync::Arc::ptr_eq(
+        &index,
+        &state.load_books().await.unwrap()
+    ));
+    assert!(index.get(&id).is_some());
+    let first = body(
+        request(
+            &state,
+            "GET",
+            "/?q=wRITER+%2B&status=unread&sort=title&theme=dark&lang=en",
+            serde_json::Value::Null,
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(first.matches("class=\"book-card\"").count(), 30);
+    assert!(first.contains("q=wRITER%20%2B"));
+    assert!(first.contains("status=unread&page=2"));
+    assert!(!first.contains("Fixture Book"));
+    let second = body(
+        request(
+            &state,
+            "GET",
+            "/?q=%E6%B1%9F%E5%8D%97&sort=title&status=unread&page=999",
+            serde_json::Value::Null,
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(second.matches("class=\"book-card\"").count(), 2);
+    assert!(second.contains("河岸 30") && second.contains("河岸 31"));
+    assert!(!second.contains("河岸 32"));
+    let empty =
+        body(request(&state, "GET", "/?q=absent&lang=en", serde_json::Value::Null).await).await;
+    assert!(empty.contains("Clear filters") && !empty.contains("Start your bookshelf"));
+    assert_eq!(
+        request(&state, "GET", "/?page=0", serde_json::Value::Null)
+            .await
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
+    let api = crate::services::books(&state, Default::default())
+        .await
+        .unwrap();
+    assert_eq!((api.total, api.page_size, api.items.len()), (34, 10, 10));
+    state.books.save(&Default::default()).await.unwrap();
+    state.invalidate_books_cache();
+    let empty = body(request(&state, "GET", "/?lang=en", serde_json::Value::Null).await).await;
+    assert!(empty.contains("Start your bookshelf") && !empty.contains("Clear filters"));
+}
+
+#[tokio::test]
+async fn web_resume_uses_explicit_progress_and_excludes_finished_books() {
+    let (_dir, state, _lock, id) = setup().await;
+    let detail = format!("/book/{id}?lang=en");
+    let before = body(request(&state, "GET", &detail, serde_json::Value::Null).await).await;
+    assert!(before.contains("Start Reading"));
+    let saved = request(
+        &state,
+        "POST",
+        "/api/progress",
+        serde_json::json!({"book_id":id,"chapter":0,"position":0.43}),
+    )
+    .await;
+    assert_eq!(saved.status(), StatusCode::OK);
+    for url in ["/?lang=en", &detail] {
+        let html = body(request(&state, "GET", url, serde_json::Value::Null).await).await;
+        assert!(html.contains("Continue reading") && html.contains("43% through chapter"));
+    }
+    crate::handlers::api_books::update_status(
+        &state,
+        &id,
+        crate::handlers::api_books::StatusInput { finished: true },
+    )
+    .await
+    .unwrap();
+    let html = body(request(&state, "GET", "/", serde_json::Value::Null).await).await;
+    assert!(!html.contains("continue-reading"));
+    assert_eq!(
+        crate::services::recent(&state)
+            .await
+            .unwrap()
+            .progress
+            .unwrap()
+            .position,
+        0.43
+    );
 }

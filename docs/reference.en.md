@@ -4,9 +4,15 @@
 
 Current implementation details. Member authentication and private-content encryption are [future design](identity.en.md).
 
+## Web library
+
+`GET /` accepts `q`, `sort`, `status`, `page`, `lang` and `theme`. Search matches a case-insensitive substring of a title or author. Status counts reflect the search results. Web pages show 30 books each, starting at page 1. Changing the search, status or sort returns to the first page. REST and MCP lists still use 10 items per page.
+
+The first page of All and Reading shows the most recently saved unfinished book when the search field is empty. The percentage indicates the position within the chapter. Select a cover or title for details, then use More to download or delete the book. In the reader, More lets you jump to the saved position, enter fullscreen or open reading settings.
+
 ## Reading and Storage Guarantees
 
-Version 0.8.0 keeps existing resume positions and removes automatic progress saving and the farthest-position shortcut. Previously inferred finished states must be confirmed manually. Bookmarks and annotations do not overwrite saved progress. Lists show 10 items per page; bookmarks and annotations have independent page controls. An untitled first spine item is named “Cover” if it contains readable text, otherwise it is skipped without changing stored chapter indices. Markdown note export has been removed.
+Version 0.8.0 keeps existing resume positions and removes automatic progress saving and the farthest-position shortcut. Previously inferred finished states must be confirmed manually. Bookmarks and annotations do not overwrite saved progress. Bookmarks and annotations each have independent page controls with 10 items per page. An untitled first spine item is named “Cover” if it contains readable text, otherwise it is skipped without changing stored chapter indices. Markdown note export has been removed.
 
 FNine is a **text-first** reader: paragraphs, entities, Unicode, navigation labels, and note text are supported. Publisher CSS, illustrations, equations, and rich note formatting are not reproduced. Broken note targets show an explicit unavailable message; FNine never retrieves external note URLs or renders uploaded HTML directly.
 

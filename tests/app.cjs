@@ -109,6 +109,7 @@ module.exports = async function checkApp(context, page, base, fixture, fontPath)
     await page.locator("#book-annotations-tab").click();
     await confirmDeletion(page, page.locator(".annotation-delete-form button"), selected, "POST", "/api/book/" + bookId + "/annotations/" + annotation.id, lang === "en");
     assert.equal(await page.locator(".annotation-item").count(), 0);
+    await page.locator(".book-actions summary").click();
     const bookForm = page.locator("form[data-delete-confirm]");
     const message = await bookForm.getAttribute("data-delete-confirm");
     assert.ok(message.includes(lang === "en" ? "reading progress, bookmarks and annotations" : "阅读进度、书签和批注"));
