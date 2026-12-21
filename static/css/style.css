@@ -97,6 +97,12 @@ button:disabled, .disabled { cursor: default; }
 .nav-inner .brand { font-size: 1.25rem; font-weight: 700; letter-spacing: -.04em; color: var(--brand); margin-right: 14px; }
 #install-app, .settings-link { margin-left: auto; }
 #install-app:not([hidden]) + .settings-link { margin-left: 0; }
+.member-session { display: inline-flex; align-items: center; }
+.member-summary { display: inline-flex; align-items: center; min-height: 44px; padding: 6px 10px; border-radius: var(--radius); color: var(--brand); cursor: pointer; }
+.member-summary::before { content: ""; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: var(--brand); }
+.member-role { padding: 6px 12px; color: var(--muted); font-size: .85rem; }
+.member-login { margin-left: auto; }
+.member-session + .member-login + .settings-link { margin-left: 0; }
 .btn, .btn-icon, .back-link {
     display: inline-flex;
     align-items: center;

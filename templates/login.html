@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block styles %}<link rel="stylesheet" href="/static/css/forms.css">{% endblock %}
+{% block navigation %}{% endblock %}
+{% block content %}
+<form action="/login?lang={{ t.lang() }}&theme={{ theme }}" method="post" class="login-form">
+    <h1>{{ t.get("member.login_title") }}</h1>
+    <p class="form-hint">{{ t.get("member.login_hint") }}</p>
+    {% if let Some(message) = error %}<p class="status-message" role="alert">{{ message }}</p>{% endif %}
+    <fieldset>
+        <legend>{{ t.get("member.choose") }}</legend>
+        <div class="member-options">
+        {% for member in members %}
+            <label class="member-option">
+                <input type="radio" name="member_id" value="{{ member.id }}" required data-requires-pin="{{ member.requires_pin }}">
+                <span>{{ member.name }}</span>
+                {% if member.is_child %}<small>{{ t.get("member.child") }}</small>{% else %}<small>{{ t.get("member.adult") }}</small>{% endif %}
+            </label>
+        {% endfor %}
+        </div>
+    </fieldset>
+    <label id="member-pin-field">{{ t.get("member.pin") }}
+        <input type="password" name="pin" inputmode="numeric" autocomplete="current-password" minlength="4" maxlength="32">
+    </label>
+    <div class="form-actions">
+        <button type="submit" class="btn btn-primary">{{ t.get("member.login") }}</button>
+    </div>
+</form>
+<script src="/static/js/login.js"></script>
+{% endblock %}

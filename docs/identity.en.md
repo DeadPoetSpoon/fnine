@@ -1,56 +1,87 @@
-# Personal keys and private content — future design
+# Family members and child controls — future design
 
 [Home](../README.md) · [简体中文](identity.zh.md)
 
-**Status: proposal, not implemented.** The current release has no authentication, per-member ownership, public/private controls, or storage encryption. Existing data is shared and plaintext. This document records the intended direction; it is not a cryptographic implementation specification or a security guarantee for the current release.
+**Status: proposal, not implemented.** The current release has no authentication, member ownership, visibility controls, or storage encryption. Everyone who can reach the service shares the same library and records. This document describes a lightweight family-control design for a future release.
 
-## Goal and trust boundary
+## Goal and scope
 
-Keep the family bookshelf simple: one personal key to sign in, with a nickname for display and no username/password form. Each member owns their records. Public means visible to **all authenticated members**, not anonymous Internet access or a recipient-specific sharing list.
+FNine should distinguish family members without becoming a general account-management system. A family installation has member profiles, a small set of roles, and a small set of visibility choices. The design supports different reading progress and personal notes while giving adults a way to keep selected books and notes away from child profiles.
 
-Private content should be unreadable from a direct inspection of server storage, even by the host administrator. The browser and Edge PWA decrypt it locally. This design **trusts the JavaScript delivered by the server**: an administrator who actively modifies that code can steal entered keys or decrypted content. It does not protect against that attacker, a compromised member device, or a person using an already-unlocked session.
+This design protects members from one another inside a trusted family installation. It does not make stored content confidential from the server host, a compromised device, or someone using an already-unlocked session. HTTPS and a trusted private network remain deployment requirements.
 
-HTTPS and Tailscale remain useful transport and network controls. Neither replaces application identity or client-side encryption.
+## Family model
 
-## Enrollment, login, and recovery
+One FNine data directory represents one family. The family has three roles.
 
-1. An administrator creates a member invitation. The first administrator's bootstrap process will be specified before implementation.
-2. The member opens trusted client code and generates a cryptographically random personal key on their own device. The administrator never generates or receives the member's secret.
-3. The client derives separate identity-signing and encryption keys with explicit domain separation. It registers only the identity public key with the server. A public identifier can be derived from the identity key, so login still requires only the personal key.
-4. To sign in, the client signs a fresh, short-lived, single-use server challenge bound to the intended service and login attempt. The server verifies the signature and issues a revocable session. The complete personal key is never sent as a password or an API bearer token.
-5. The member saves an offline recovery file or recovery code containing the material needed to recover the same identity and decrypt their private content. Recovery material is as sensitive as the personal key; an ordinary server-data backup alone is insufficient.
+| Role | Capabilities |
+| --- | --- |
+| **Owner** | Creates the family, manages members, manages book visibility, and performs household administration. |
+| **Adult** | Reads family and adult content, creates personal records, and reads adult-shared records. |
+| **Child** | Reads family content, creates personal records, and cannot access adult content or manage the family. |
 
-Administrators can revoke identities, invitations, and sessions and can remove ciphertext. Revocation prevents future authorized access; it cannot erase downloaded copies or recover secrets. Administrators cannot reset a personal key to decrypt old content. If the personal key and recovery material are both lost, private content cannot be recovered. Key rotation, recovery UX, session policy, and authenticated API/MCP credentials require a separate implementation design.
+The Owner is the only default management role. A member profile contains a stable identifier, a display name, a role, and the information needed to protect its session. Display names identify records in the interface and are not authentication credentials.
+
+## Sign-in and sessions
+
+1. The first-run setup creates the family and its Owner profile.
+2. The sign-in screen presents member profiles by display name.
+3. Adult profiles require a PIN. Child profiles may enter without a PIN, while adult profiles remain protected from profile switching.
+4. A successful sign-in receives a server session in an HttpOnly cookie. The session is locked again after inactivity and can be revoked by the Owner.
+5. The design does not require usernames, password forms, member invitations, or a general-purpose group and permission editor.
+
+The PIN is stored as a one-way verifier and is never written to logs or returned by an API. A lost adult PIN requires the Owner's explicit reset flow. Resetting a PIN grants access to that member profile but does not recover content from a deleted member.
 
 ## Ownership and visibility
 
-| Content | Default / allowed visibility | Who can modify or delete |
-| --- | --- | --- |
-| Books, annotations, bookmarks, reading progress | Public to all signed-in members by default; owner may make private | Owner; administrators may remove server data for operational reasons, without decrypting private content |
-| Reading preferences | Always private | Owner |
-| Personal keys, recovery material, session and API credentials | Never public | Managed by their holder; administrators may revoke server-side authorization |
+Every book and personal record has an owner member. Each visible object uses one of three audiences.
 
-Public access is read-only. Another member can save their own progress, bookmarks, or annotations without replacing the author's records. Finished status belongs to the member's reading record rather than the shared book. Nicknames are display labels, not authentication credentials.
+| Audience | Who can view it |
+| --- | --- |
+| `family` | Every signed-in member. |
+| `adults` | The Owner and Adult members. |
+| `private` | Only the owner member. |
 
-Every content request must enforce ownership and visibility, including cover images, downloads, search results, REST, MCP, caches, and indirect links. A private parent book limits access to its children: a public annotation, bookmark, or progress entry must not reveal that book, its title, or an excerpt. Making a book public later must make any child visibility changes explicit to the owner.
+The default behavior is deliberately conservative.
 
-## Encryption and public content
+- Uploaded books default to `adults`.
+- Reading progress and finished status belong to the member who reads the book.
+- Bookmarks, annotations, and thoughts default to `adults`.
+- An owner may share a bookmark or annotation with `family` or `adults` when the parent book permits that audience.
+- A child can create progress, bookmarks, and private notes for books the child can read.
+- A child cannot upload books, change a book's audience, manage members, or change another member's records.
+- A child never sees an `adults` book, including its title, cover, search result, recent-reading entry, download, or extracted text.
+- A child item cannot make its parent book visible. A child item also cannot use an audience broader than the parent book.
 
-- Only private content uses client-side end-to-end encryption. Encrypt the EPUB, cover, title/author/filename metadata, and private reading records, not just annotation text. Reading preferences also remain private.
-- Use authenticated encryption and mature, reviewed libraries. A possible envelope design uses independent content keys wrapped to the owner's encryption key; exact algorithms, key derivation, formats, nonces, rotation, and compatibility are deferred to the implementation specification.
-- The server can still observe operational metadata such as ciphertext sizes, object identifiers, access timing, and traffic. Do not describe this as metadata-free storage.
-- Private EPUBs must be parsed and read on the client; the existing server-side EPUB parser must not receive their plaintext. A login session grants authorization but does not mean that the server has a decryption key.
-- Public content remains server-readable and can use the current EPUB parser and server-side MCP operations. The administrator can read it as an authenticated member. Public is not confidential from the host.
-- Server-side MCP must not decrypt private books or records. Future private-content integration needs a trusted client that explicitly decrypts and supplies the requested content; it must not silently weaken privacy.
+Viewing a shared record is read-only. Each member saves their own progress and can create their own bookmark or annotation without replacing another member's record. A book's completion state is therefore a member reading state rather than a property of the shared book.
 
-## Changing visibility and handling stored copies
+The Owner may delete a member, revoke that member's sessions, or transfer a book owned by that member. Deleting a member removes that member's progress, bookmarks, and annotations after an explicit confirmation. For owned books, the Owner must choose between transferring them to the Owner and deleting them with their files and derived data.
 
-Making private content public requires confirmation that all authenticated members will be able to read it. The client decrypts and publishes the selected content, with parent/child visibility handled explicitly.
+## Consistent access checks
 
-Making public content private encrypts subsequent storage and removes online plaintext originals and derivatives where possible, including covers, extracted text, temporary uploads, and caches. It cannot retract prior downloads, a member's copies, external tools' output, or plaintext in old backups. Deleting a file does not guarantee physical erasure on storage devices. Public-to-private must not be described as retroactive secrecy.
+Audience and ownership checks apply at every content entry point. The same policy covers web pages, search, recent-reading lists, cover images, downloads, extracted chapters, caches, REST endpoints, and MCP tools. Denying a book also denies its child records and any response data that could reveal the book's title, cover, filename, or selected text.
 
-An implementation must audit temporary files, thumbnails, logs, errors, browser persistence, caches, import/deletion journals, migrations, and backups for plaintext leaks. Private content and keys must never enter server logs or plaintext backups. A backup containing encrypted private data remains dependent on the member's separately held recovery material.
+The server applies the checks before loading or serializing protected data. Client-side hiding is only a presentation feature and never supplies the authorization decision.
 
-## Before implementation
+## Data migration
 
-Create a dedicated implementation plan covering browser-side EPUB reading, reviewed cryptographic components, invitations/bootstrap, recovery and key rotation, API/MCP identity, permission checks, and migration. Assign existing shared data to an explicitly chosen owner; do not silently encrypt or change visibility during an upgrade. Test access paths and key-loss/revocation behavior as well as encryption correctness. None of these changes are included in the branding/documentation update.
+The current release has shared, unauthenticated data. An upgrade cannot silently assign that data to a random member or change its audience.
+
+On the first start after the feature is introduced, the setup flow creates the Owner and asks the Owner to confirm the migration.
+
+- Existing books and their files are assigned to the Owner.
+- Existing progress, finished states, bookmarks, annotations, and thoughts are assigned to the Owner.
+- Existing books receive an `adults` audience by default. The Owner can review and change each audience before finishing setup.
+- Existing global finished flags become the Owner's reading state for the corresponding books.
+
+The migration creates a backup before changing the data format and records which migration version has been applied. If the Owner cancels setup, the service remains locked until the migration decision is completed.
+
+## Trust boundary and future privacy work
+
+This proposal provides family-level access control on a trusted FNine host. The host administrator can inspect stored files, server memory, logs, and backups. A compromised browser or device can expose content available to its unlocked session. Revoking a session prevents future access through that session but cannot retract files already downloaded or copied.
+
+Personal keys, client-side EPUB encryption, encrypted metadata, and offline recovery material may be designed as a separate future enhancement. They are not prerequisites for the member, child, or visibility model described here. Adding that stronger privacy model would require separate decisions for browser-side EPUB parsing, API and MCP behavior, key recovery, backups, and migration.
+
+## Implementation checklist
+
+Before implementation, define the member, book, progress, bookmark, annotation, session, and migration records; centralize audience checks; add the first-run migration flow; and test every web, REST, and MCP access path with Owner, Adult, and Child sessions. The current release remains unauthenticated until that implementation is complete.

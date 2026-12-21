@@ -1,8 +1,9 @@
 use askama::Template;
-use axum::extract::{Path, Query, State};
+use axum::extract::{Extension, Path, Query, State};
 use axum::response::{IntoResponse, Redirect, Response};
 use std::collections::HashMap;
 
+use crate::db::members::{CurrentMember, Member};
 use crate::epub::parser::{ChapterContent, ChapterEntry};
 use crate::error::AppError;
 use crate::i18n::translations::Translations;
@@ -35,14 +36,19 @@ struct ReaderTemplate<'a> {
 /// GET /book/:id/read — redirect to last read chapter
 pub async fn read_book(
     State(state): State<AppState>,
+    current: Option<Extension<CurrentMember>>,
     Path(id): Path<String>,
     Query(query): Query<HashMap<String, String>>,
 ) -> Result<Redirect, AppError> {
-    let book = state.book(&id).await?;
+    let current = current.map(|value| value.0).unwrap_or(CurrentMember {
+        member: Member::owner(),
+        authenticated: false,
+    });
+    let book = state.visible_book(&id, &current).await?;
     crate::epub::migration::upgrade(&state, &book).await?;
     let lang = query.get("lang").map(|s| s.as_str()).unwrap_or("zh");
     let theme = query.get("theme").map(|s| s.as_str()).unwrap_or("light");
-    let progress = state.load_progress().await?;
+    let progress = state.load_member_progress(&current.member.id).await?;
     let chapter = progress
         .entries
         .get(&id)
@@ -56,10 +62,15 @@ pub async fn read_book(
 /// GET /book/:id/read/:chapter — read a specific chapter
 pub async fn read_chapter_handler(
     State(state): State<AppState>,
+    current: Option<Extension<CurrentMember>>,
     Path((id, chapter)): Path<(String, usize)>,
     Query(query): Query<HashMap<String, String>>,
 ) -> Result<Response, AppError> {
-    let book = state.book(&id).await?;
+    let current = current.map(|value| value.0).unwrap_or(CurrentMember {
+        member: Member::owner(),
+        authenticated: false,
+    });
+    let book = state.visible_book(&id, &current).await?;
     crate::epub::migration::upgrade(&state, &book).await?;
 
     let mut toc = state.toc(&id).await?;
@@ -90,7 +101,7 @@ pub async fn read_chapter_handler(
 
     let content = state.chapter(&id, chapter).await?;
 
-    let progress = state.load_progress().await?;
+    let progress = state.load_member_progress(&current.member.id).await?;
 
     let initial_position = if let Some(pos_str) = query.get("pos") {
         let position = pos_str

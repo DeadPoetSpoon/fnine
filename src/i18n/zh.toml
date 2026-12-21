@@ -7,6 +7,18 @@ upload = "上传"
 settings = "设置"
 install = "安装应用"
 
+[member]
+login = "登录"
+login_title = "选择家庭成员"
+login_hint = "选择你的档案进入家庭书架。成人档案需要 PIN。"
+choose = "成员"
+pin = "成人 PIN"
+adult = "成人"
+child = "儿童"
+current = "当前成员"
+switch = "切换成员"
+logout = "退出登录"
+
 [book]
 last = "上次读到"
 drop = "将 EPUB 拖放到这里"

@@ -7,6 +7,18 @@ upload = "Upload"
 settings = "Settings"
 install = "Install app"
 
+[member]
+login = "Sign in"
+login_title = "Choose a family member"
+login_hint = "Choose your profile for the family bookshelf. Adult profiles require a PIN."
+choose = "Member"
+pin = "Adult PIN"
+adult = "Adult"
+child = "Child"
+current = "Current member"
+switch = "Switch member"
+logout = "Sign out"
+
 [book]
 last = "Last saved at"
 drop = "Drop an EPUB here"

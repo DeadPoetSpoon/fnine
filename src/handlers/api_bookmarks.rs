@@ -1,5 +1,9 @@
 use crate::{
-    db::bookmarks::Bookmark,
+    db::{
+        access::{AccessPolicy, Audience},
+        bookmarks::Bookmark,
+        members::{CurrentMember, Member},
+    },
     error::AppError,
     i18n::translations::Translations,
     pagination::{self, Page},
@@ -7,7 +11,7 @@ use crate::{
 };
 use axum::{
     Json,
-    extract::{Path, Query, State},
+    extract::{Extension, Path, Query, State},
     http::StatusCode,
 };
 use chrono::Utc;
@@ -88,11 +92,21 @@ async fn default_name(
 
 pub async fn list(
     State(state): State<AppState>,
+    current: Option<Extension<CurrentMember>>,
     Path(id): Path<String>,
     Query(query): Query<HashMap<String, String>>,
 ) -> Result<Json<Page<Bookmark>>, AppError> {
     Ok(Json(
-        list_bookmarks(&state, &id, pagination::number(query.get("page"))?).await?,
+        list_bookmarks_as(
+            &state,
+            &id,
+            pagination::number(query.get("page"))?,
+            &current.map(|value| value.0).unwrap_or(CurrentMember {
+                member: Member::owner(),
+                authenticated: false,
+            }),
+        )
+        .await?,
     ))
 }
 
@@ -101,23 +115,53 @@ pub async fn list_bookmarks(
     id: &str,
     page: usize,
 ) -> Result<Page<Bookmark>, AppError> {
-    state.book(id).await?;
+    list_bookmarks_as(
+        state,
+        id,
+        page,
+        &CurrentMember {
+            member: Member::owner(),
+            authenticated: false,
+        },
+    )
+    .await
+}
+
+pub async fn list_bookmarks_as(
+    state: &AppState,
+    id: &str,
+    page: usize,
+    current: &CurrentMember,
+) -> Result<Page<Bookmark>, AppError> {
+    state.visible_book(id, current).await?;
     let mut data = state.bookmarks_store(id).load().await?;
+    let access = state.access.load().await?;
+    let policies = access.bookmarks;
+    data.bookmarks.retain(|bookmark| {
+        let policy = policies.get(&bookmark.id).cloned().unwrap_or_default();
+        policy.audience.allows(&current.member, &policy.owner_id)
+    });
     sort(&mut data.bookmarks);
     Ok(Page::new(data.bookmarks, page))
 }
 
 pub async fn create(
     State(state): State<AppState>,
+    current: Option<Extension<CurrentMember>>,
     Path(id): Path<String>,
     Query(query): Query<HashMap<String, String>>,
     Json(input): Json<CreateInput>,
 ) -> Result<(StatusCode, Json<Bookmark>), AppError> {
-    let bookmark = create_bookmark(
+    let current = current.map(|value| value.0).unwrap_or(CurrentMember {
+        member: Member::owner(),
+        authenticated: false,
+    });
+    let bookmark = create_bookmark_as(
         &state,
         &id,
         input,
         query.get("lang").map(String::as_str).unwrap_or("zh"),
+        &current,
     )
     .await?;
     Ok((StatusCode::CREATED, Json(bookmark)))
@@ -129,7 +173,27 @@ pub async fn create_bookmark(
     input: CreateInput,
     lang: &str,
 ) -> Result<Bookmark, AppError> {
-    let book = state.book(id).await?;
+    create_bookmark_as(
+        state,
+        id,
+        input,
+        lang,
+        &CurrentMember {
+            member: Member::owner(),
+            authenticated: false,
+        },
+    )
+    .await
+}
+
+pub async fn create_bookmark_as(
+    state: &AppState,
+    id: &str,
+    input: CreateInput,
+    lang: &str,
+    current: &CurrentMember,
+) -> Result<Bookmark, AppError> {
+    let book = state.visible_book(id, current).await?;
     crate::epub::migration::upgrade(state, &book).await?;
     crate::validation::position(input.position)?;
     let fallback = default_name(state, id, input.chapter, input.position, lang).await?;
@@ -145,22 +209,37 @@ pub async fn create_bookmark(
     let mut data = store.load().await?;
     data.bookmarks.push(bookmark.clone());
     store.save(&data).await?;
+    state
+        .set_record_policy(
+            "bookmark",
+            &bookmark.id,
+            AccessPolicy {
+                owner_id: current.member.id.clone(),
+                audience: Audience::Adults,
+            },
+        )
+        .await?;
     Ok(bookmark)
 }
 
 pub async fn rename(
     State(state): State<AppState>,
+    current: Option<Extension<CurrentMember>>,
     Path((id, bid)): Path<(String, String)>,
     Query(query): Query<HashMap<String, String>>,
     Json(input): Json<RenameInput>,
 ) -> Result<Json<Bookmark>, AppError> {
     Ok(Json(
-        rename_bookmark(
+        rename_bookmark_as(
             &state,
             &id,
             &bid,
             input,
             query.get("lang").map(String::as_str).unwrap_or("zh"),
+            &current.map(|value| value.0).unwrap_or(CurrentMember {
+                member: Member::owner(),
+                authenticated: false,
+            }),
         )
         .await?,
     ))
@@ -173,8 +252,34 @@ pub async fn rename_bookmark(
     input: RenameInput,
     lang: &str,
 ) -> Result<Bookmark, AppError> {
-    state.book(id).await?;
+    rename_bookmark_as(
+        state,
+        id,
+        bid,
+        input,
+        lang,
+        &CurrentMember {
+            member: Member::owner(),
+            authenticated: false,
+        },
+    )
+    .await
+}
+
+pub async fn rename_bookmark_as(
+    state: &AppState,
+    id: &str,
+    bid: &str,
+    input: RenameInput,
+    lang: &str,
+    current: &CurrentMember,
+) -> Result<Bookmark, AppError> {
+    state.visible_book(id, current).await?;
     crate::validation::id(bid)?;
+    let policy = state.record_policy("bookmark", bid).await?;
+    if policy.owner_id != current.member.id {
+        return Err(AppError::NotFound("Bookmark not found".into()));
+    }
     let store = state.bookmarks_store(id);
     let mut data = store.load().await?;
     let bookmark = data
@@ -191,15 +296,47 @@ pub async fn rename_bookmark(
 
 pub async fn delete(
     State(state): State<AppState>,
+    current: Option<Extension<CurrentMember>>,
     Path((id, bid)): Path<(String, String)>,
 ) -> Result<StatusCode, AppError> {
-    delete_bookmark(&state, &id, &bid).await?;
+    delete_bookmark_as(
+        &state,
+        &id,
+        &bid,
+        &current.map(|value| value.0).unwrap_or(CurrentMember {
+            member: Member::owner(),
+            authenticated: false,
+        }),
+    )
+    .await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
 pub async fn delete_bookmark(state: &AppState, id: &str, bid: &str) -> Result<(), AppError> {
-    state.book(id).await?;
+    delete_bookmark_as(
+        state,
+        id,
+        bid,
+        &CurrentMember {
+            member: Member::owner(),
+            authenticated: false,
+        },
+    )
+    .await
+}
+
+pub async fn delete_bookmark_as(
+    state: &AppState,
+    id: &str,
+    bid: &str,
+    current: &CurrentMember,
+) -> Result<(), AppError> {
+    state.visible_book(id, current).await?;
     crate::validation::id(bid)?;
+    let policy = state.record_policy("bookmark", bid).await?;
+    if policy.owner_id != current.member.id {
+        return Err(AppError::NotFound("Bookmark not found".into()));
+    }
     let store = state.bookmarks_store(id);
     let mut data = store.load().await?;
     let index = data
@@ -209,5 +346,8 @@ pub async fn delete_bookmark(state: &AppState, id: &str, bid: &str) -> Result<()
         .ok_or_else(|| AppError::NotFound("Bookmark not found".into()))?;
     data.bookmarks.remove(index);
     store.save(&data).await?;
+    let mut access = state.access.load().await?;
+    access.bookmarks.remove(bid);
+    state.access.save(&access).await?;
     Ok(())
 }

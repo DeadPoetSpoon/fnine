@@ -1,8 +1,9 @@
 use axum::Json;
-use axum::extract::State;
+use axum::extract::{Extension, State};
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 
+use crate::db::members::{CurrentMember, Member};
 use crate::db::progress::ProgressEntry;
 use crate::error::AppError;
 use crate::state::AppState;
@@ -23,14 +24,35 @@ pub struct ProgressOutput {
 /// POST /api/progress — save reading progress
 pub async fn save_progress(
     State(state): State<AppState>,
+    current: Option<Extension<CurrentMember>>,
     Json(input): Json<ProgressInput>,
 ) -> Result<Json<ProgressOutput>, AppError> {
-    save(&state, input).await?;
+    let current = current.map(|value| value.0).unwrap_or(CurrentMember {
+        member: Member::owner(),
+        authenticated: false,
+    });
+    save_as(&state, input, &current).await?;
     Ok(Json(ProgressOutput { ok: true }))
 }
 
 pub async fn save(state: &AppState, input: ProgressInput) -> Result<(), AppError> {
-    let book = state.book(&input.book_id).await?;
+    save_as(
+        state,
+        input,
+        &CurrentMember {
+            member: Member::owner(),
+            authenticated: false,
+        },
+    )
+    .await
+}
+
+pub async fn save_as(
+    state: &AppState,
+    input: ProgressInput,
+    current: &CurrentMember,
+) -> Result<(), AppError> {
+    let book = state.visible_book(&input.book_id, current).await?;
     crate::epub::migration::upgrade(state, &book).await?;
     if input.chapter >= book.chapter_count {
         return Err(AppError::BadRequest("Chapter out of range".into()));
@@ -41,7 +63,7 @@ pub async fn save(state: &AppState, input: ProgressInput) -> Result<(), AppError
     let now = Utc::now();
 
     data.entries.insert(
-        input.book_id.clone(),
+        AppState::progress_key(&current.member.id, &input.book_id),
         ProgressEntry {
             book_id: input.book_id,
             chapter: input.chapter,

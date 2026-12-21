@@ -1,5 +1,5 @@
 use axum::Json;
-use axum::extract::{Path, Query, State};
+use axum::extract::{Extension, Path, Query, State};
 use axum::response::Redirect;
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
@@ -7,7 +7,9 @@ use uuid::Uuid;
 
 use std::collections::HashMap;
 
+use crate::db::access::{AccessPolicy, Audience};
 use crate::db::annotations::Annotation;
+use crate::db::members::{CurrentMember, Member};
 use crate::error::AppError;
 use crate::state::AppState;
 
@@ -69,10 +71,15 @@ impl From<Annotation> for AnnotationOutput {
 
 pub async fn list_annotations(
     State(state): State<AppState>,
+    current: Option<Extension<CurrentMember>>,
     Path(book_id): Path<String>,
     Query(query): Query<HashMap<String, String>>,
 ) -> Result<Json<Vec<AnnotationOutput>>, AppError> {
-    Ok(Json(list(&state, &book_id, &query).await?))
+    let current = current.map(|value| value.0).unwrap_or(CurrentMember {
+        member: Member::owner(),
+        authenticated: false,
+    });
+    Ok(Json(list_as(&state, &book_id, &query, &current).await?))
 }
 
 pub async fn list(
@@ -80,7 +87,25 @@ pub async fn list(
     book_id: &str,
     query: &HashMap<String, String>,
 ) -> Result<Vec<AnnotationOutput>, AppError> {
-    let book = state.book(book_id).await?;
+    list_as(
+        state,
+        book_id,
+        query,
+        &CurrentMember {
+            member: Member::owner(),
+            authenticated: false,
+        },
+    )
+    .await
+}
+
+pub async fn list_as(
+    state: &AppState,
+    book_id: &str,
+    query: &HashMap<String, String>,
+    current: &CurrentMember,
+) -> Result<Vec<AnnotationOutput>, AppError> {
+    let book = state.visible_book(book_id, current).await?;
     crate::epub::migration::upgrade(state, &book).await?;
     let store = state.annotations_store(book_id);
     let data = store.load().await?;
@@ -92,10 +117,19 @@ pub async fn list(
                 .map_err(|_| AppError::BadRequest("Invalid chapter".into()))
         })
         .transpose()?;
+    let access = state.access.load().await?;
     let list: Vec<AnnotationOutput> = data
         .annotations
         .into_iter()
         .filter(|annotation| chapter.is_none_or(|chapter| annotation.chapter == chapter))
+        .filter(|annotation| {
+            let policy = access
+                .annotations
+                .get(&annotation.id)
+                .cloned()
+                .unwrap_or_default();
+            policy.audience.allows(&current.member, &policy.owner_id)
+        })
         .map(Into::into)
         .collect();
     Ok(list)
@@ -103,10 +137,15 @@ pub async fn list(
 
 pub async fn create_annotation(
     State(state): State<AppState>,
+    current: Option<Extension<CurrentMember>>,
     Path(book_id): Path<String>,
     Json(input): Json<CreateAnnotationInput>,
 ) -> Result<Json<AnnotationOutput>, AppError> {
-    Ok(Json(create(&state, &book_id, input).await?))
+    let current = current.map(|value| value.0).unwrap_or(CurrentMember {
+        member: Member::owner(),
+        authenticated: false,
+    });
+    Ok(Json(create_as(&state, &book_id, input, &current).await?))
 }
 
 pub async fn create(
@@ -114,7 +153,25 @@ pub async fn create(
     book_id: &str,
     input: CreateAnnotationInput,
 ) -> Result<AnnotationOutput, AppError> {
-    let book = state.book(book_id).await?;
+    create_as(
+        state,
+        book_id,
+        input,
+        &CurrentMember {
+            member: Member::owner(),
+            authenticated: false,
+        },
+    )
+    .await
+}
+
+pub async fn create_as(
+    state: &AppState,
+    book_id: &str,
+    input: CreateAnnotationInput,
+    current: &CurrentMember,
+) -> Result<AnnotationOutput, AppError> {
+    let book = state.visible_book(book_id, current).await?;
     crate::epub::migration::upgrade(state, &book).await?;
     if input.chapter >= book.chapter_count {
         return Err(AppError::BadRequest("Chapter out of range".into()));
@@ -177,22 +234,37 @@ pub async fn create(
     let mut data = store.load().await?;
     data.annotations.push(annotation);
     store.save(&data).await?;
+    state
+        .set_record_policy(
+            "annotation",
+            &output.id,
+            AccessPolicy {
+                owner_id: current.member.id.clone(),
+                audience: Audience::Adults,
+            },
+        )
+        .await?;
 
     Ok(output)
 }
 
 pub async fn delete_annotation(
     State(state): State<AppState>,
+    current: Option<Extension<CurrentMember>>,
     Path((book_id, aid)): Path<(String, String)>,
     Query(query): Query<HashMap<String, String>>,
 ) -> Result<Redirect, AppError> {
-    state.book(&book_id).await?;
+    let current = current.map(|value| value.0).unwrap_or(CurrentMember {
+        member: Member::owner(),
+        authenticated: false,
+    });
+    state.visible_book(&book_id, &current).await?;
     crate::validation::id(&aid)?;
     let lang = query.get("lang").map(|s| s.as_str()).unwrap_or("zh");
     let theme = query.get("theme").map(|s| s.as_str()).unwrap_or("light");
     let page = crate::pagination::number(query.get("annotation_page"))?;
     let bookmark_page = crate::pagination::number(query.get("bookmark_page"))?;
-    delete(&state, &book_id, &aid).await?;
+    delete_as(&state, &book_id, &aid, &current).await?;
 
     Ok(Redirect::to(&format!(
         "/book/{book_id}?lang={lang}&theme={theme}&annotation_page={page}&bookmark_page={bookmark_page}&tab=annotations"
@@ -208,10 +280,17 @@ pub struct EditAnnotationInput {
 
 pub async fn edit_annotation(
     State(state): State<AppState>,
+    current: Option<Extension<CurrentMember>>,
     Path((book_id, aid)): Path<(String, String)>,
     Json(input): Json<EditAnnotationInput>,
 ) -> Result<Json<AnnotationOutput>, AppError> {
-    Ok(Json(edit(&state, &book_id, &aid, input).await?))
+    let current = current.map(|value| value.0).unwrap_or(CurrentMember {
+        member: Member::owner(),
+        authenticated: false,
+    });
+    Ok(Json(
+        edit_as(&state, &book_id, &aid, input, &current).await?,
+    ))
 }
 
 pub async fn edit(
@@ -220,9 +299,33 @@ pub async fn edit(
     aid: &str,
     input: EditAnnotationInput,
 ) -> Result<AnnotationOutput, AppError> {
-    let book = state.book(book_id).await?;
+    edit_as(
+        state,
+        book_id,
+        aid,
+        input,
+        &CurrentMember {
+            member: Member::owner(),
+            authenticated: false,
+        },
+    )
+    .await
+}
+
+pub async fn edit_as(
+    state: &AppState,
+    book_id: &str,
+    aid: &str,
+    input: EditAnnotationInput,
+    current: &CurrentMember,
+) -> Result<AnnotationOutput, AppError> {
+    let book = state.visible_book(book_id, current).await?;
     crate::epub::migration::upgrade(state, &book).await?;
     crate::validation::id(aid)?;
+    let policy = state.record_policy("annotation", aid).await?;
+    if policy.owner_id != current.member.id {
+        return Err(AppError::NotFound("Annotation not found".into()));
+    }
     crate::validation::color(&input.color)?;
     if let Some(note) = &input.note {
         crate::validation::text(note)?;
@@ -242,8 +345,30 @@ pub async fn edit(
 }
 
 pub async fn delete(state: &AppState, book_id: &str, aid: &str) -> Result<(), AppError> {
-    state.book(book_id).await?;
+    delete_as(
+        state,
+        book_id,
+        aid,
+        &CurrentMember {
+            member: Member::owner(),
+            authenticated: false,
+        },
+    )
+    .await
+}
+
+pub async fn delete_as(
+    state: &AppState,
+    book_id: &str,
+    aid: &str,
+    current: &CurrentMember,
+) -> Result<(), AppError> {
+    state.visible_book(book_id, current).await?;
     crate::validation::id(aid)?;
+    let policy = state.record_policy("annotation", aid).await?;
+    if policy.owner_id != current.member.id {
+        return Err(AppError::NotFound("Annotation not found".into()));
+    }
     let store = state.annotations_store(book_id);
     let mut data = store.load().await?;
     if !data
@@ -255,5 +380,8 @@ pub async fn delete(state: &AppState, book_id: &str, aid: &str) -> Result<(), Ap
     }
     data.annotations.retain(|a| a.id != aid);
     store.save(&data).await?;
+    let mut access = state.access.load().await?;
+    access.annotations.remove(aid);
+    state.access.save(&access).await?;
     Ok(())
 }

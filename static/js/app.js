@@ -23,6 +23,28 @@
     time.textContent = date.toLocaleString(document.documentElement.lang, options);
   });
 
+  const memberSession = document.getElementById("member-session");
+  const memberLogin = document.getElementById("member-login");
+  if (memberSession && memberLogin) {
+    fetch("/api/session", { headers: { Accept: "application/json" }, credentials: "same-origin" })
+      .then(function (response) {
+        if (!response.ok) throw new Error("No active session");
+        return response.json();
+      })
+      .then(function (payload) {
+        const member = payload.member || payload;
+        const name = member.name || member.display_name || "";
+        const role = member.role || "";
+        if (!name) throw new Error("Invalid session");
+        document.getElementById("member-session-name").textContent = name;
+        document.getElementById("member-session-role").textContent = role;
+        memberSession.hidden = false;
+      })
+      .catch(function () {
+        memberLogin.hidden = false;
+      });
+  }
+
   const sort = document.getElementById("library-sort");
   sort?.addEventListener("change", function () { sort.form.requestSubmit(); });
   document.addEventListener("click", function (event) {

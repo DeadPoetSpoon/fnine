@@ -1,9 +1,11 @@
 use crate::cache::Cache;
 use crate::config::Config;
+use crate::db::access::{AccessData, AccessPolicy};
 use crate::db::annotations::AnnotationsData;
 use crate::db::bookmarks::BookmarksData;
 use crate::db::books::{Book, BooksData};
 use crate::db::fonts::FontsData;
+use crate::db::members::{CurrentMember, Member, MembersData};
 use crate::db::progress::ProgressData;
 use crate::db::settings::Settings;
 use crate::db::store::Store;
@@ -38,6 +40,8 @@ impl BookIndex {
 pub struct AppState {
     pub config: Config,
     pub books: Arc<Store<BooksData>>,
+    pub members: Arc<Store<MembersData>>,
+    pub access: Arc<Store<AccessData>>,
     pub progress: Arc<Store<ProgressData>>,
     pub settings: Arc<Store<Settings>>,
     pub fonts: Arc<Store<FontsData>>,
@@ -48,6 +52,7 @@ pub struct AppState {
     pub books_cache: Cache<(), Arc<BookIndex>>,
     pub progress_cache: Cache<(), Arc<ProgressData>>,
     pub settings_cache: Cache<(), Settings>,
+    pub sessions: Arc<tokio::sync::Mutex<HashMap<String, String>>>,
 }
 
 impl AppState {
@@ -55,6 +60,8 @@ impl AppState {
         let data = &config.data_dir;
         Self {
             books: Arc::new(Store::new(data.join("books.toml"))),
+            members: Arc::new(Store::new(data.join("members.toml"))),
+            access: Arc::new(Store::new(data.join("access.toml"))),
             progress: Arc::new(Store::new(data.join("progress.toml"))),
             settings: Arc::new(Store::new(data.join("settings.toml"))),
             fonts: Arc::new(Store::new(data.join("fonts.toml"))),
@@ -65,6 +72,7 @@ impl AppState {
             books_cache: Cache::new(),
             progress_cache: Cache::new(),
             settings_cache: Cache::new(),
+            sessions: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
             config,
         }
     }
@@ -114,6 +122,12 @@ impl AppState {
             tokio::fs::create_dir_all(path).await?;
         }
         self.books.load().await?;
+        let mut members = self.members.load().await?;
+        if members.members.is_empty() {
+            members.members.push(Member::owner());
+            self.members.save(&members).await?;
+        }
+        self.access.load().await?;
         self.progress.load().await?;
         self.settings.load().await?;
         self.fonts.load().await?;
@@ -198,6 +212,129 @@ impl AppState {
             .get(id)
             .cloned()
             .ok_or_else(|| AppError::NotFound("Book not found".into()))
+    }
+
+    pub async fn member(&self, id: &str) -> Result<Member, AppError> {
+        self.members
+            .load()
+            .await?
+            .members
+            .into_iter()
+            .find(|member| member.id == id)
+            .ok_or_else(|| AppError::NotFound("Member not found".into()))
+    }
+
+    pub async fn start_session(&self, member_id: &str) -> Result<String, AppError> {
+        self.member(member_id).await?;
+        let token = uuid::Uuid::new_v4().simple().to_string();
+        self.sessions
+            .lock()
+            .await
+            .insert(token.clone(), member_id.to_string());
+        Ok(token)
+    }
+
+    pub async fn end_session(&self, token: &str) {
+        self.sessions.lock().await.remove(token);
+    }
+
+    pub async fn current_member(&self, cookie: Option<&str>) -> CurrentMember {
+        let token = cookie.and_then(|cookie| {
+            cookie.split(';').find_map(|part| {
+                let (name, value) = part.trim().split_once('=')?;
+                (name == "fnine_session").then_some(value)
+            })
+        });
+        let member_id = match token {
+            Some(token) => self.sessions.lock().await.get(token).cloned(),
+            None => None,
+        };
+        if let Some(id) = member_id
+            && let Ok(member) = self.member(&id).await
+        {
+            return CurrentMember {
+                member,
+                authenticated: true,
+            };
+        }
+        let member = self
+            .members
+            .load()
+            .await
+            .ok()
+            .and_then(|data| {
+                data.members
+                    .into_iter()
+                    .find(|member| member.role == crate::db::members::MemberRole::Owner)
+            })
+            .unwrap_or_else(Member::owner);
+        CurrentMember {
+            member,
+            authenticated: false,
+        }
+    }
+
+    pub async fn book_policy(&self, id: &str) -> Result<AccessPolicy, AppError> {
+        Ok(self
+            .access
+            .load()
+            .await?
+            .books
+            .get(id)
+            .cloned()
+            .unwrap_or_default())
+    }
+
+    pub async fn visible_book(&self, id: &str, current: &CurrentMember) -> Result<Book, AppError> {
+        let book = self.book(id).await?;
+        let policy = self.book_policy(id).await?;
+        if !policy.audience.allows(&current.member, &policy.owner_id) {
+            return Err(AppError::NotFound("Book not found".into()));
+        }
+        Ok(book)
+    }
+
+    pub async fn set_book_policy(&self, id: &str, policy: AccessPolicy) -> Result<(), AppError> {
+        let mut access = self.access.load().await?;
+        access.books.insert(id.to_string(), policy);
+        self.access.save(&access).await
+    }
+
+    pub async fn record_policy(&self, kind: &str, id: &str) -> Result<AccessPolicy, AppError> {
+        let access = self.access.load().await?;
+        let policy = match kind {
+            "annotation" => access.annotations.get(id),
+            "bookmark" => access.bookmarks.get(id),
+            _ => None,
+        };
+        Ok(policy.cloned().unwrap_or_default())
+    }
+
+    pub async fn set_record_policy(
+        &self,
+        kind: &str,
+        id: &str,
+        policy: AccessPolicy,
+    ) -> Result<(), AppError> {
+        let mut access = self.access.load().await?;
+        match kind {
+            "annotation" => {
+                access.annotations.insert(id.to_string(), policy);
+            }
+            "bookmark" => {
+                access.bookmarks.insert(id.to_string(), policy);
+            }
+            _ => return Err(AppError::BadRequest("Unsupported access record".into())),
+        }
+        self.access.save(&access).await
+    }
+
+    pub fn progress_key(member_id: &str, book_id: &str) -> String {
+        if member_id == "owner" {
+            book_id.to_string()
+        } else {
+            format!("{member_id}:{book_id}")
+        }
     }
 
     pub async fn chapter(
@@ -345,6 +482,21 @@ impl AppState {
         let data = Arc::new(self.progress.load().await?);
         self.progress_cache.insert((), data.clone());
         Ok(data)
+    }
+
+    pub async fn load_member_progress(&self, member_id: &str) -> Result<ProgressData, AppError> {
+        let data = self.progress.load().await?;
+        if member_id == "owner" {
+            return Ok(data);
+        }
+        let prefix = format!("{member_id}:");
+        let mut entries = HashMap::new();
+        for (key, entry) in data.entries {
+            if key.starts_with(&prefix) {
+                entries.insert(entry.book_id.clone(), entry);
+            }
+        }
+        Ok(ProgressData { entries })
     }
 
     /// Load user settings (cache-first).

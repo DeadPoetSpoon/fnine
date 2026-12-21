@@ -1,7 +1,9 @@
+pub mod access;
 pub mod annotations;
 pub mod bookmarks;
 pub mod books;
 pub mod fonts;
+pub mod members;
 pub mod progress;
 pub mod settings;
 pub mod store;

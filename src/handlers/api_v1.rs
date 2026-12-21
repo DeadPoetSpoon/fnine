@@ -1,6 +1,6 @@
 use axum::{
     Json, Router,
-    extract::{Path, Query, State},
+    extract::{Extension, Path, Query, State},
     http::StatusCode,
     response::{IntoResponse, Response},
     routing::{get, patch},
@@ -10,6 +10,7 @@ use utoipa::{OpenApi, ToSchema};
 
 use crate::{
     db::bookmarks::Bookmark,
+    db::members::CurrentMember,
     error::AppError,
     handlers::{
         api_annotations::{self, AnnotationOutput, CreateAnnotationInput, EditAnnotationInput},
@@ -87,39 +88,72 @@ pub fn router() -> Router<AppState> {
 #[utoipa::path(get, path = "/api/v1/books", tag = "Books", params(BookListQuery), responses((status = 200, body = Page<BookOutput>), (status = 400, body = ErrorOutput), (status = 500, body = ErrorOutput)))]
 pub async fn list_books(
     State(state): State<AppState>,
+    Extension(current): Extension<CurrentMember>,
     Query(query): Query<BookListQuery>,
 ) -> Result<Json<Page<BookOutput>>, ApiError> {
-    Ok(Json(services::books(&state, query).await?))
+    let mut output = services::books(&state, query).await?;
+    if current.authenticated {
+        let mut visible_items = Vec::new();
+        for book in std::mem::take(&mut output.items) {
+            let policy = state.book_policy(&book.id).await?;
+            if policy.audience.allows(&current.member, &policy.owner_id) {
+                visible_items.push(book);
+            }
+        }
+        output.items = visible_items;
+        output.total = output.items.len();
+        output.pages = if output.total == 0 {
+            0
+        } else {
+            output.total.div_ceil(output.page_size)
+        };
+    }
+    Ok(Json(output))
 }
 
 #[utoipa::path(get, path = "/api/v1/recent", tag = "Books", responses((status = 200, body = RecentBookOutput), (status = 404, body = ErrorOutput), (status = 500, body = ErrorOutput)))]
-pub async fn recent(State(state): State<AppState>) -> Result<Json<RecentBookOutput>, ApiError> {
-    Ok(Json(services::recent(&state).await?))
+pub async fn recent(
+    State(state): State<AppState>,
+    Extension(current): Extension<CurrentMember>,
+) -> Result<Json<RecentBookOutput>, ApiError> {
+    let recent = services::recent(&state).await?;
+    let id = recent.reader_url.rsplit('/').nth(1).unwrap_or_default();
+    let policy = state.book_policy(id).await?;
+    if !policy.audience.allows(&current.member, &policy.owner_id) {
+        return Err(AppError::NotFound("No visible recent book".into()).into());
+    }
+    Ok(Json(recent))
 }
 
 #[utoipa::path(get, path = "/api/v1/books/{id}", tag = "Books", params(("id" = String, Path, description = "Book UUID")), responses((status = 200, body = BookOutput), (status = 400, body = ErrorOutput), (status = 404, body = ErrorOutput), (status = 500, body = ErrorOutput)))]
 pub async fn book(
     State(state): State<AppState>,
+    Extension(current): Extension<CurrentMember>,
     Path(id): Path<String>,
 ) -> Result<Json<BookOutput>, ApiError> {
+    state.visible_book(&id, &current).await?;
     Ok(Json(services::book(&state, &id).await?))
 }
 
 #[utoipa::path(get, path = "/api/v1/books/{id}/toc", tag = "Reading", params(("id" = String, Path), LanguageQuery), responses((status = 200, body = Vec<TocEntry>), (status = 400, body = ErrorOutput), (status = 404, body = ErrorOutput), (status = 500, body = ErrorOutput)))]
 pub async fn toc(
     State(state): State<AppState>,
+    Extension(current): Extension<CurrentMember>,
     Path(id): Path<String>,
     Query(query): Query<LanguageQuery>,
 ) -> Result<Json<Vec<TocEntry>>, ApiError> {
+    state.visible_book(&id, &current).await?;
     Ok(Json(services::toc(&state, &id, query.language()?).await?))
 }
 
 #[utoipa::path(get, path = "/api/v1/books/{id}/chapters/{chapter}", tag = "Reading", params(("id" = String, Path), ("chapter" = u32, Path, description = "Original EPUB spine index, starting at zero"), LanguageQuery), responses((status = 200, body = ChapterOutput), (status = 400, body = ErrorOutput), (status = 404, body = ErrorOutput), (status = 500, body = ErrorOutput)))]
 pub async fn chapter(
     State(state): State<AppState>,
+    Extension(current): Extension<CurrentMember>,
     Path((id, chapter)): Path<(String, u32)>,
     Query(query): Query<LanguageQuery>,
 ) -> Result<Json<ChapterOutput>, ApiError> {
+    state.visible_book(&id, &current).await?;
     Ok(Json(
         services::chapter(&state, &id, chapter, query.language()?).await?,
     ))
@@ -128,24 +162,28 @@ pub async fn chapter(
 #[utoipa::path(get, path = "/api/v1/books/{id}/progress", tag = "Reading", params(("id" = String, Path)), responses((status = 200, body = Option<ProgressOutput>, description = "null when no progress has been saved"), (status = 400, body = ErrorOutput), (status = 404, body = ErrorOutput), (status = 500, body = ErrorOutput)))]
 pub async fn progress(
     State(state): State<AppState>,
+    Extension(current): Extension<CurrentMember>,
     Path(id): Path<String>,
 ) -> Result<Json<Option<ProgressOutput>>, ApiError> {
+    state.visible_book(&id, &current).await?;
     Ok(Json(services::progress(&state, &id).await?))
 }
 
 #[utoipa::path(put, path = "/api/v1/books/{id}/progress", tag = "Reading", params(("id" = String, Path)), request_body = PositionInput, responses((status = 200, body = ProgressOutput), (status = 400, body = ErrorOutput), (status = 404, body = ErrorOutput), (status = 500, body = ErrorOutput)))]
 pub async fn save_progress(
     State(state): State<AppState>,
+    Extension(current): Extension<CurrentMember>,
     Path(id): Path<String>,
     Json(input): Json<PositionInput>,
 ) -> Result<Json<Option<ProgressOutput>>, ApiError> {
-    api_progress::save(
+    api_progress::save_as(
         &state,
         api_progress::ProgressInput {
             book_id: id.clone(),
             chapter: input.chapter,
             position: input.position,
         },
+        &current,
     )
     .await?;
     Ok(Json(services::progress(&state, &id).await?))
@@ -154,9 +192,11 @@ pub async fn save_progress(
 #[utoipa::path(patch, path = "/api/v1/books/{id}/status", tag = "Reading", params(("id" = String, Path)), request_body = StatusInput, responses((status = 200, body = StatusOutput), (status = 400, body = ErrorOutput), (status = 404, body = ErrorOutput), (status = 500, body = ErrorOutput)))]
 pub async fn set_status(
     State(state): State<AppState>,
+    Extension(current): Extension<CurrentMember>,
     Path(id): Path<String>,
     Json(input): Json<StatusInput>,
 ) -> Result<Json<StatusOutput>, ApiError> {
+    state.visible_book(&id, &current).await?;
     api_books::update_status(&state, &id, input).await?;
     Ok(Json(StatusOutput {
         finished: input.finished,
@@ -166,84 +206,116 @@ pub async fn set_status(
 #[utoipa::path(get, path = "/api/v1/books/{id}/bookmarks", tag = "Bookmarks", params(("id" = String, Path), PageQuery), responses((status = 200, body = Page<Bookmark>), (status = 400, body = ErrorOutput), (status = 404, body = ErrorOutput), (status = 500, body = ErrorOutput)))]
 pub async fn bookmarks(
     State(state): State<AppState>,
+    Extension(current): Extension<CurrentMember>,
     Path(id): Path<String>,
     Query(query): Query<PageQuery>,
 ) -> Result<Json<Page<Bookmark>>, ApiError> {
     Ok(Json(
-        api_bookmarks::list_bookmarks(&state, &id, services::page(query.page)?).await?,
+        api_bookmarks::list_bookmarks_as(&state, &id, services::page(query.page)?, &current)
+            .await?,
     ))
 }
 
 #[utoipa::path(post, path = "/api/v1/books/{id}/bookmarks", tag = "Bookmarks", params(("id" = String, Path), LanguageQuery), request_body = CreateInput, responses((status = 201, body = Bookmark), (status = 400, body = ErrorOutput), (status = 404, body = ErrorOutput), (status = 500, body = ErrorOutput)))]
 pub async fn create_bookmark(
     State(state): State<AppState>,
+    Extension(current): Extension<CurrentMember>,
     Path(id): Path<String>,
     Query(query): Query<LanguageQuery>,
     Json(input): Json<CreateInput>,
 ) -> Result<(StatusCode, Json<Bookmark>), ApiError> {
     Ok((
         StatusCode::CREATED,
-        Json(api_bookmarks::create_bookmark(&state, &id, input, query.language()?).await?),
+        Json(
+            api_bookmarks::create_bookmark_as(&state, &id, input, query.language()?, &current)
+                .await?,
+        ),
     ))
 }
 
 #[utoipa::path(patch, path = "/api/v1/books/{id}/bookmarks/{bid}", tag = "Bookmarks", params(("id" = String, Path), ("bid" = String, Path), LanguageQuery), request_body = RenameInput, responses((status = 200, body = Bookmark), (status = 400, body = ErrorOutput), (status = 404, body = ErrorOutput), (status = 500, body = ErrorOutput)))]
 pub async fn rename_bookmark(
     State(state): State<AppState>,
+    Extension(current): Extension<CurrentMember>,
     Path((id, bid)): Path<(String, String)>,
     Query(query): Query<LanguageQuery>,
     Json(input): Json<RenameInput>,
 ) -> Result<Json<Bookmark>, ApiError> {
     Ok(Json(
-        api_bookmarks::rename_bookmark(&state, &id, &bid, input, query.language()?).await?,
+        api_bookmarks::rename_bookmark_as(&state, &id, &bid, input, query.language()?, &current)
+            .await?,
     ))
 }
 
 #[utoipa::path(delete, path = "/api/v1/books/{id}/bookmarks/{bid}", tag = "Bookmarks", params(("id" = String, Path), ("bid" = String, Path)), responses((status = 204), (status = 400, body = ErrorOutput), (status = 404, body = ErrorOutput), (status = 500, body = ErrorOutput)))]
 pub async fn delete_bookmark(
     State(state): State<AppState>,
+    Extension(current): Extension<CurrentMember>,
     Path((id, bid)): Path<(String, String)>,
 ) -> Result<StatusCode, ApiError> {
-    api_bookmarks::delete_bookmark(&state, &id, &bid).await?;
+    api_bookmarks::delete_bookmark_as(&state, &id, &bid, &current).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
 #[utoipa::path(get, path = "/api/v1/books/{id}/annotations", tag = "Annotations", params(("id" = String, Path), AnnotationQuery), responses((status = 200, body = Page<AnnotationOutput>), (status = 400, body = ErrorOutput), (status = 404, body = ErrorOutput), (status = 500, body = ErrorOutput)))]
 pub async fn annotations(
     State(state): State<AppState>,
+    Extension(current): Extension<CurrentMember>,
     Path(id): Path<String>,
     Query(query): Query<AnnotationQuery>,
 ) -> Result<Json<Page<AnnotationOutput>>, ApiError> {
-    Ok(Json(services::annotations(&state, &id, query).await?))
+    if let Some(chapter) = query.chapter {
+        let book = state.book(&id).await?;
+        if chapter >= book.chapter_count {
+            return Err(AppError::BadRequest("Chapter out of range".into()).into());
+        }
+    }
+    let mut params = std::collections::HashMap::new();
+    if let Some(chapter) = query.chapter {
+        params.insert("chapter".into(), chapter.to_string());
+    }
+    let mut annotations = api_annotations::list_as(&state, &id, &params, &current).await?;
+    annotations.sort_by(|left, right| {
+        right
+            .created_at
+            .cmp(&left.created_at)
+            .then_with(|| right.id.cmp(&left.id))
+    });
+    Ok(Json(Page::new(annotations, services::page(query.page)?)))
 }
 
 #[utoipa::path(post, path = "/api/v1/books/{id}/annotations", tag = "Annotations", params(("id" = String, Path)), request_body = CreateAnnotationInput, responses((status = 201, body = AnnotationOutput), (status = 400, body = ErrorOutput), (status = 404, body = ErrorOutput), (status = 500, body = ErrorOutput)))]
 pub async fn create_annotation(
     State(state): State<AppState>,
+    Extension(current): Extension<CurrentMember>,
     Path(id): Path<String>,
     Json(input): Json<CreateAnnotationInput>,
 ) -> Result<(StatusCode, Json<AnnotationOutput>), ApiError> {
     Ok((
         StatusCode::CREATED,
-        Json(api_annotations::create(&state, &id, input).await?),
+        Json(api_annotations::create_as(&state, &id, input, &current).await?),
     ))
 }
 
 #[utoipa::path(patch, path = "/api/v1/books/{id}/annotations/{aid}", tag = "Annotations", params(("id" = String, Path), ("aid" = String, Path)), request_body = EditAnnotationInput, responses((status = 200, body = AnnotationOutput), (status = 400, body = ErrorOutput), (status = 404, body = ErrorOutput), (status = 500, body = ErrorOutput)))]
 pub async fn edit_annotation(
     State(state): State<AppState>,
+    Extension(current): Extension<CurrentMember>,
     Path((id, aid)): Path<(String, String)>,
     Json(input): Json<EditAnnotationInput>,
 ) -> Result<Json<AnnotationOutput>, ApiError> {
-    Ok(Json(api_annotations::edit(&state, &id, &aid, input).await?))
+    Ok(Json(
+        api_annotations::edit_as(&state, &id, &aid, input, &current).await?,
+    ))
 }
 
 #[utoipa::path(delete, path = "/api/v1/books/{id}/annotations/{aid}", tag = "Annotations", params(("id" = String, Path), ("aid" = String, Path)), responses((status = 204), (status = 400, body = ErrorOutput), (status = 404, body = ErrorOutput), (status = 500, body = ErrorOutput)))]
 pub async fn delete_annotation(
     State(state): State<AppState>,
+    Extension(current): Extension<CurrentMember>,
     Path((id, aid)): Path<(String, String)>,
 ) -> Result<StatusCode, ApiError> {
-    api_annotations::delete(&state, &id, &aid).await?;
+    api_annotations::delete_as(&state, &id, &aid, &current).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

@@ -11,6 +11,15 @@ pub async fn coordinate(
     mut request: Request,
     next: Next,
 ) -> Response {
+    let current = state
+        .current_member(
+            request
+                .headers()
+                .get("cookie")
+                .and_then(|value| value.to_str().ok()),
+        )
+        .await;
+    request.extensions_mut().insert(current);
     let api = request.uri().path() == "/api/v1" || request.uri().path().starts_with("/api/v1/");
     let mcp = request.uri().path() == "/mcp";
     let no_cache = api || matches!(request.uri().path(), "/sw.js" | "/manifest.webmanifest");

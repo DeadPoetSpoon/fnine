@@ -1,11 +1,12 @@
 use askama::Template;
-use axum::extract::{Path, Query, State};
+use axum::extract::{Extension, Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use std::collections::HashMap;
 
 use crate::db::annotations::Annotation;
 use crate::db::books::Book;
+use crate::db::members::{CurrentMember, Member};
 use crate::db::progress::{ProgressData, ProgressEntry};
 use crate::error::AppError;
 use crate::i18n::translations::Translations;
@@ -166,15 +167,27 @@ fn load_translations(query: &HashMap<String, String>) -> (Translations, String) 
 /// GET / — library home page
 pub async fn home(
     State(state): State<AppState>,
+    current: Option<Extension<CurrentMember>>,
     Query(query): Query<HashMap<String, String>>,
 ) -> Result<Response, AppError> {
     let (t, theme) = load_translations(&query);
     let library = state.load_books().await?;
-    let progress = state.load_progress().await?;
+    let current = current.map(|value| value.0).unwrap_or(CurrentMember {
+        member: Member::owner(),
+        authenticated: false,
+    });
+    let progress = state.load_member_progress(&current.member.id).await?;
+    let mut visible = Vec::new();
+    for book in &library.items {
+        let policy = state.book_policy(&book.id).await?;
+        if policy.audience.allows(&current.member, &policy.owner_id) {
+            visible.push(book.clone());
+        }
+    }
     let sort = query.get("sort").map(String::as_str).unwrap_or("uploaded");
     let status = query.get("status").map(String::as_str).unwrap_or("all");
     let q = query.get("q").map(String::as_str).unwrap_or("").trim();
-    let (matches, counts) = filtered_books(&library.items, &progress, sort, status, q)?;
+    let (matches, counts) = filtered_books(&visible, &progress, sort, status, q)?;
     let books = Page::with_size(matches, pagination::number(query.get("page"))?, 30);
     let first = books
         .page
@@ -227,7 +240,7 @@ pub async fn home(
         filter_query,
         numbers,
         progress: &progress,
-        total: library.items.len(),
+        total: visible.len(),
         t: &t,
         theme: &theme,
         recent,
@@ -254,11 +267,16 @@ pub async fn upload_form(Query(query): Query<HashMap<String, String>>) -> impl I
 /// GET /book/:id — book detail page
 pub async fn book_detail(
     State(state): State<AppState>,
+    current: Option<Extension<CurrentMember>>,
     Path(id): Path<String>,
     Query(query): Query<HashMap<String, String>>,
 ) -> Result<Response, AppError> {
     crate::validation::id(&id)?;
-    let existing = state.book(&id).await?;
+    let current = current.map(|value| value.0).unwrap_or(CurrentMember {
+        member: Member::owner(),
+        authenticated: false,
+    });
+    let existing = state.visible_book(&id, &current).await?;
     crate::epub::migration::upgrade(&state, &existing).await?;
     let books = state.load_books().await?;
     let book = books
@@ -267,6 +285,15 @@ pub async fn book_detail(
 
     let annot_store = state.annotations_store(&id);
     let mut annot_data = annot_store.load().await?;
+    let access = state.access.load().await?;
+    annot_data.annotations.retain(|annotation| {
+        let policy = access
+            .annotations
+            .get(&annotation.id)
+            .cloned()
+            .unwrap_or_default();
+        policy.audience.allows(&current.member, &policy.owner_id)
+    });
     annot_data.annotations.sort_by(|left, right| {
         right
             .created_at
@@ -318,6 +345,7 @@ pub async fn book_detail(
 /// GET /covers/:id — serve cover image
 pub async fn cover_image(
     State(state): State<AppState>,
+    current: Option<Extension<CurrentMember>>,
     Path(id): Path<String>,
 ) -> Result<Response, AppError> {
     crate::validation::id(&id)?;
@@ -325,6 +353,14 @@ pub async fn cover_image(
     let book = books
         .get(&id)
         .ok_or_else(|| AppError::NotFound("Book not found".into()))?;
+    let current = current.map(|value| value.0).unwrap_or(CurrentMember {
+        member: Member::owner(),
+        authenticated: false,
+    });
+    let policy = state.book_policy(&id).await?;
+    if !policy.audience.allows(&current.member, &policy.owner_id) {
+        return Err(AppError::NotFound("Cover not found".into()));
+    }
 
     let ext = book.cover_ext.as_deref().unwrap_or("jpg");
     let cover_path = state.covers_dir().join(format!("{id}.{ext}"));

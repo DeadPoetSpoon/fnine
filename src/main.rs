@@ -48,6 +48,20 @@ fn router(state: AppState) -> Router {
     let mcp = mcp::service(state.clone());
     Router::new()
         .nest("/api/v1", handlers::api_v1::router())
+        .route(
+            "/api/members",
+            get(handlers::api_members::members).post(handlers::api_members::create_member),
+        )
+        .route(
+            "/api/members/{id}",
+            axum::routing::delete(handlers::api_members::delete_member),
+        )
+        .route("/api/session", get(handlers::api_members::session))
+        .route(
+            "/login",
+            get(handlers::api_members::login_page).post(handlers::api_members::login),
+        )
+        .route("/logout", post(handlers::api_members::logout))
         .route_service("/mcp", mcp)
         .merge(SwaggerUi::new("/docs").url("/openapi.json", handlers::api_v1::ApiDoc::openapi()))
         .route_service(
@@ -109,6 +123,10 @@ fn router(state: AppState) -> Router {
         .route("/api/progress", post(handlers::api_progress::save_progress))
         // ── Recent book ────────────────────────────────
         .route("/api/recent", get(handlers::api_recent::recent_book))
+        .route(
+            "/api/book/{id}/audience",
+            axum::routing::patch(handlers::api_books::set_audience),
+        )
         // ── Annotations ───────────────────────────────
         .route(
             "/api/book/{id}/annotations",

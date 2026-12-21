@@ -22,6 +22,19 @@
                 <a class="home-link" href="/?lang={{ t.lang() }}&theme={{ theme }}">{{ t.get("nav.home") }}</a>
                 <a href="/upload?lang={{ t.lang() }}&theme={{ theme }}">{{ t.get("nav.upload") }}</a>
                 <button type="button" class="btn btn-secondary" id="install-app" hidden>{{ t.get("nav.install") }}</button>
+                <div id="member-session" class="member-session" hidden data-login-url="/login?lang={{ t.lang() }}&theme={{ theme }}">
+                    <details class="more-menu">
+                        <summary class="member-summary" aria-label="{{ t.get("member.current") }}"><span id="member-session-name"></span></summary>
+                        <div class="menu-panel">
+                            <p id="member-session-role" class="member-role"></p>
+                            <a href="/login?lang={{ t.lang() }}&theme={{ theme }}">{{ t.get("member.switch") }}</a>
+                            <form action="/logout" method="post">
+                                <button type="submit">{{ t.get("member.logout") }}</button>
+                            </form>
+                        </div>
+                    </details>
+                </div>
+                <a id="member-login" class="member-login" href="/login?lang={{ t.lang() }}&theme={{ theme }}" hidden>{{ t.get("member.login") }}</a>
                 <a class="settings-link" href="/settings?lang={{ t.lang() }}&theme={{ theme }}"><svg class="icon" aria-hidden="true"><use href="/static/icons/ui.svg#settings"/></svg> {{ t.get("nav.settings") }}</a>
             </div>
         </nav>

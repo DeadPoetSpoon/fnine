@@ -6,7 +6,7 @@
 
 [English](README.md) · [简体中文](README_zh.md)
 
-Current version: **0.9.0**.
+Current version: **0.11.0**.
 
 Put your EPUBs on a shelf, open a book, and leave a bookmark where you want to return. FNine runs in your browser, installs as an Edge app, and stores its records in local TOML files without a database server.
 
@@ -18,7 +18,7 @@ FNine comes from **four nine — 四九**, the book attendant in *The Butterfly 
 
 A digital bookshelf should follow the familiar logic of a physical one: put books away, find them, read, and mark a place. FNine favors explicit actions and a small set of useful features. Reading progress is saved when you choose to save it.
 
-The family bookshelf is the product's purpose. **The current version has no authentication, member separation, visibility controls, or storage encryption.** Everyone who can reach it shares the books, records, and preferences and can modify or delete them. The [member and encryption proposal](docs/identity.en.md) is future design, not an available feature.
+**Member profiles and visibility controls are experimental.** Requests without a valid session still have Owner access. Anyone who can reach the service can read, change or delete data. Keep it on a trusted network and do not rely on profiles for child safety or privacy. See the [family controls design](docs/identity.en.md) for the intended behavior.
 
 ## Features
 
