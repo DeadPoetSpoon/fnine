@@ -71,14 +71,10 @@ impl From<Annotation> for AnnotationOutput {
 
 pub async fn list_annotations(
     State(state): State<AppState>,
-    current: Option<Extension<CurrentMember>>,
+    Extension(current): Extension<CurrentMember>,
     Path(book_id): Path<String>,
     Query(query): Query<HashMap<String, String>>,
 ) -> Result<Json<Vec<AnnotationOutput>>, AppError> {
-    let current = current.map(|value| value.0).unwrap_or(CurrentMember {
-        member: Member::owner(),
-        authenticated: false,
-    });
     Ok(Json(list_as(&state, &book_id, &query, &current).await?))
 }
 
@@ -93,7 +89,6 @@ pub async fn list(
         query,
         &CurrentMember {
             member: Member::owner(),
-            authenticated: false,
         },
     )
     .await
@@ -137,14 +132,10 @@ pub async fn list_as(
 
 pub async fn create_annotation(
     State(state): State<AppState>,
-    current: Option<Extension<CurrentMember>>,
+    Extension(current): Extension<CurrentMember>,
     Path(book_id): Path<String>,
     Json(input): Json<CreateAnnotationInput>,
 ) -> Result<Json<AnnotationOutput>, AppError> {
-    let current = current.map(|value| value.0).unwrap_or(CurrentMember {
-        member: Member::owner(),
-        authenticated: false,
-    });
     Ok(Json(create_as(&state, &book_id, input, &current).await?))
 }
 
@@ -159,7 +150,6 @@ pub async fn create(
         input,
         &CurrentMember {
             member: Member::owner(),
-            authenticated: false,
         },
     )
     .await
@@ -250,14 +240,10 @@ pub async fn create_as(
 
 pub async fn delete_annotation(
     State(state): State<AppState>,
-    current: Option<Extension<CurrentMember>>,
+    Extension(current): Extension<CurrentMember>,
     Path((book_id, aid)): Path<(String, String)>,
     Query(query): Query<HashMap<String, String>>,
 ) -> Result<Redirect, AppError> {
-    let current = current.map(|value| value.0).unwrap_or(CurrentMember {
-        member: Member::owner(),
-        authenticated: false,
-    });
     state.visible_book(&book_id, &current).await?;
     crate::validation::id(&aid)?;
     let lang = query.get("lang").map(|s| s.as_str()).unwrap_or("zh");
@@ -280,14 +266,10 @@ pub struct EditAnnotationInput {
 
 pub async fn edit_annotation(
     State(state): State<AppState>,
-    current: Option<Extension<CurrentMember>>,
+    Extension(current): Extension<CurrentMember>,
     Path((book_id, aid)): Path<(String, String)>,
     Json(input): Json<EditAnnotationInput>,
 ) -> Result<Json<AnnotationOutput>, AppError> {
-    let current = current.map(|value| value.0).unwrap_or(CurrentMember {
-        member: Member::owner(),
-        authenticated: false,
-    });
     Ok(Json(
         edit_as(&state, &book_id, &aid, input, &current).await?,
     ))
@@ -306,7 +288,6 @@ pub async fn edit(
         input,
         &CurrentMember {
             member: Member::owner(),
-            authenticated: false,
         },
     )
     .await
@@ -351,7 +332,6 @@ pub async fn delete(state: &AppState, book_id: &str, aid: &str) -> Result<(), Ap
         aid,
         &CurrentMember {
             member: Member::owner(),
-            authenticated: false,
         },
     )
     .await

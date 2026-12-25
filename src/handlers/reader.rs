@@ -3,7 +3,7 @@ use axum::extract::{Extension, Path, Query, State};
 use axum::response::{IntoResponse, Redirect, Response};
 use std::collections::HashMap;
 
-use crate::db::members::{CurrentMember, Member};
+use crate::db::members::CurrentMember;
 use crate::epub::parser::{ChapterContent, ChapterEntry};
 use crate::error::AppError;
 use crate::i18n::translations::Translations;
@@ -36,14 +36,10 @@ struct ReaderTemplate<'a> {
 /// GET /book/:id/read — redirect to last read chapter
 pub async fn read_book(
     State(state): State<AppState>,
-    current: Option<Extension<CurrentMember>>,
+    Extension(current): Extension<CurrentMember>,
     Path(id): Path<String>,
     Query(query): Query<HashMap<String, String>>,
 ) -> Result<Redirect, AppError> {
-    let current = current.map(|value| value.0).unwrap_or(CurrentMember {
-        member: Member::owner(),
-        authenticated: false,
-    });
     let book = state.visible_book(&id, &current).await?;
     crate::epub::migration::upgrade(&state, &book).await?;
     let lang = query.get("lang").map(|s| s.as_str()).unwrap_or("zh");
@@ -62,14 +58,10 @@ pub async fn read_book(
 /// GET /book/:id/read/:chapter — read a specific chapter
 pub async fn read_chapter_handler(
     State(state): State<AppState>,
-    current: Option<Extension<CurrentMember>>,
+    Extension(current): Extension<CurrentMember>,
     Path((id, chapter)): Path<(String, usize)>,
     Query(query): Query<HashMap<String, String>>,
 ) -> Result<Response, AppError> {
-    let current = current.map(|value| value.0).unwrap_or(CurrentMember {
-        member: Member::owner(),
-        authenticated: false,
-    });
     let book = state.visible_book(&id, &current).await?;
     crate::epub::migration::upgrade(&state, &book).await?;
 
@@ -127,7 +119,7 @@ pub async fn read_chapter_handler(
     }
     let label = toc[ordinal].label.clone();
 
-    let settings = state.load_settings().await?;
+    let settings = state.preferences(&current.member).await?;
     let custom_font = if settings.font_family.is_empty()
         || super::api_settings::known_font(&state, &settings.font_family)
             .await

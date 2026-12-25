@@ -1,3 +1,5 @@
+use crate::{db::settings::Settings, error::AppError};
+use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier, password_hash::SaltString};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -18,6 +20,10 @@ pub struct Member {
     pub role: MemberRole,
     #[serde(default)]
     pub pin_hash: Option<String>,
+    #[serde(default)]
+    pub preferences: Option<Settings>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub finished: std::collections::BTreeSet<String>,
     pub created_at: DateTime<Utc>,
 }
 
@@ -25,7 +31,9 @@ impl Member {
     pub fn owner() -> Self {
         Self {
             id: "owner".into(),
-            display_name: "Owner".into(),
+            display_name: String::new(),
+            preferences: None,
+            finished: Default::default(),
             role: MemberRole::Owner,
             pin_hash: None,
             created_at: Utc::now(),
@@ -36,15 +44,55 @@ impl Member {
         self.pin_hash.is_some()
     }
 
-    pub fn set_pin(&mut self, pin: &str) {
-        let salt = uuid::Uuid::new_v4().simple().to_string();
-        self.pin_hash = Some(format!("{salt}${}", hash_pin(&salt, pin)));
+    pub fn is_owner(&self) -> bool {
+        self.role == MemberRole::Owner
     }
 
-    pub fn verify_pin(&self, pin: &str) -> bool {
-        let Some(value) = &self.pin_hash else {
-            return true;
+    pub fn can_upload(&self) -> bool {
+        self.role != MemberRole::Child
+    }
+
+    pub fn role_label(&self) -> &'static str {
+        match self.role {
+            MemberRole::Owner => "member.owner",
+            MemberRole::Adult => "member.adult",
+            MemberRole::Child => "member.child",
+        }
+    }
+
+    pub async fn set_pin(&mut self, pin: String) -> Result<(), AppError> {
+        let salt = SaltString::encode_b64(uuid::Uuid::new_v4().as_bytes())
+            .map_err(|_| AppError::Internal("PIN salt generation failed".into()))?;
+        self.pin_hash = Some(
+            tokio::task::spawn_blocking(move || {
+                Argon2::default()
+                    .hash_password(pin.as_bytes(), &salt)
+                    .map(|hash| hash.to_string())
+                    .map_err(|_| AppError::Internal("PIN hashing failed".into()))
+            })
+            .await
+            .map_err(|e| AppError::Internal(e.to_string()))??,
+        );
+        Ok(())
+    }
+
+    pub async fn verify_pin(&self, pin: &str) -> bool {
+        let Some(value) = self.pin_hash.clone() else {
+            return self.role == MemberRole::Child && pin.is_empty();
         };
+        if value.starts_with("$argon2") {
+            let pin = pin.to_string();
+            return tokio::task::spawn_blocking(move || {
+                PasswordHash::new(&value).is_ok_and(|hash| {
+                    Argon2::default()
+                        .verify_password(pin.as_bytes(), &hash)
+                        .is_ok()
+                })
+            })
+            .await
+            .unwrap_or(false);
+        }
+        // Read v0.11 PINs until the next successful login.
         let Some((salt, expected)) = value.split_once('$') else {
             return false;
         };
@@ -72,5 +120,4 @@ pub struct MembersData {
 #[derive(Debug, Clone)]
 pub struct CurrentMember {
     pub member: Member,
-    pub authenticated: bool,
 }

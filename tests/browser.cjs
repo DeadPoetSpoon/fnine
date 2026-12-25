@@ -20,7 +20,8 @@ async function waitForProgressSave(page, action) {
     return new URL(response.url()).pathname === "/api/progress" && response.request().method() === "POST" && response.ok();
   });
   await action();
-  await (await saved).finished();
+  await saved;
+  await page.waitForFunction(() => !document.getElementById("save-progress-btn").disabled);
 }
 
 async function checkReaderStatus(page, failed = false) {
@@ -169,21 +170,30 @@ async function run() {
     const executablePath = process.env.FNINE_BROWSER || (fs.existsSync("/usr/bin/chromium") ? "/usr/bin/chromium" : undefined);
     browser = await chromium.launch({ executablePath, headless: true, args: ["--no-sandbox"] });
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    context.setDefaultTimeout(12000);
     const page = await context.newPage();
     const errors = [];
     page.on("pageerror", function (error) { errors.push(error.message); });
     await page.goto(base + "/settings?lang=en");
+    await page.locator(".login-form [name=display_name]").fill("Robin");
+    await page.locator(".login-form [name=pin]").fill("4291");
+    await page.locator(".login-form [name=confirm_pin]").fill("4291");
+    await page.locator(".login-form button").click();
+    await page.waitForURL("**/settings?lang=en");
+    await require("./users.cjs")(page, base, browser);
     await page.locator('label').filter({ has: page.locator('[name="language"][value="en"]') }).click();
     await page.locator('label').filter({ has: page.locator('[name="theme"][value="dark"]') }).click();
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await page.waitForURL("**/settings?lang=en&theme=dark");
     const fontPath = [process.env.FNINE_TEST_FONT, "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf", "/usr/share/fonts/truetype/liberation2/LiberationSans-Regular.ttf", "/usr/share/fonts/ttf-ia-writer/iAWriterQuattroS-Regular.ttf", "C:/Windows/Fonts/arial.ttf"].find(function (candidate) { return candidate && fs.existsSync(candidate); });
     assert.ok(fontPath, "Set FNINE_TEST_FONT to a valid TTF file for font-loading coverage");
+    await page.locator('.settings-nav [href="#fonts"]').click();
     await page.locator("#font-upload-input").setInputFiles(fontPath);
     const customFont = page.locator('[name="font_family"]:not([value=""])').last();
     await customFont.waitFor({ state: "attached" });
     const fontId = await customFont.getAttribute("value");
     assert.match(fontId, /^[0-9a-f-]{36}\.ttf$/);
+    await page.locator('.settings-nav [href="#reading"]').click();
     await customFont.locator("..").click();
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await page.waitForURL("**/settings?lang=en&theme=dark");
@@ -328,6 +338,7 @@ async function run() {
 
     const otherContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
     const otherPage = await otherContext.newPage();
+    assert.ok((await otherContext.request.post(base + "/login", { form: { member_id: "owner", pin: "4291" } })).ok());
     otherPage.on("pageerror", function (error) { errors.push(error.message); });
     let otherWrites = 0;
     otherContext.on("request", function (request) { if (new URL(request.url()).pathname === "/api/progress" && request.method() === "POST") otherWrites++; });

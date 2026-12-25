@@ -1,0 +1,61 @@
+const assert = require("node:assert/strict");
+
+module.exports = async function checkUsers(page, base, browser) {
+  const tabs = page.locator(".settings-nav a");
+  assert.equal(await tabs.count(), 4);
+  await page.locator('[href="#users"]').click();
+  await page.locator(".new-user summary").click();
+  await page.locator(".new-user [name=display_name]").fill("Fern");
+  await page.locator(".new-user select").selectOption("child");
+  await page.locator(".new-user button").click();
+  const fern = page.locator(".user-list li").filter({ hasText: "Fern" });
+  await fern.waitFor();
+  const context = await browser.newContext({ viewport: { width: 320, height: 720 } });
+  try {
+    const child = await context.newPage();
+    await child.goto(base + "/settings");
+    await child.locator(".member-option").filter({ hasText: "Fern" }).click();
+    assert.equal(await child.locator("#member-pin-field").isVisible(), false);
+    await child.locator(".login-form button").click();
+    await child.waitForURL("**/settings");
+    assert.equal(await child.locator(".settings-nav a").count(), 2);
+    assert.equal(await child.locator("#users, #fonts, .nav-inner [href^='/upload']").count(), 0);
+    await child.locator('[href="#account"]').click();
+    const account = child.locator("#account");
+    await account.locator("[name=display_name]").fill("Fern Lee");
+    await account.locator(".user-form button").click();
+    await child.locator("#member-session-name").filter({ hasText: "Fern Lee" }).waitFor();
+    await child.locator('[href="#reading"]').click();
+    await child.locator("#font-size").waitFor({ state: "visible" });
+    await child.locator("#font-size").press("End");
+    assert.equal(await child.locator("#font-size").inputValue(), "32");
+    await child.locator(".settings-form button").click();
+    await child.waitForURL("**/settings?lang=zh&theme=light");
+    assert.equal(await child.locator("#font-size").inputValue(), "32");
+    await page.reload();
+    assert.equal(await page.locator("#font-size").inputValue(), "18");
+    await fern.locator("summary").click();
+    await fern.locator("select").selectOption("adult");
+    await fern.locator("[name=pin]").fill("7281");
+    await fern.locator(".btn-primary").click();
+    await fern.locator(".role-badge").filter({ hasText: "Adult" }).waitFor();
+    assert.equal((await context.request.get(base + "/api/session")).status(), 401);
+    await child.goto(base + "/");
+    await child.locator(".member-option").filter({ hasText: "Fern Lee" }).click();
+    await child.locator("[name=pin]").fill("7281");
+    await child.locator(".login-form button").click();
+    await child.waitForURL(base + "/");
+    await child.locator(".member-summary").click();
+    await child.locator(".member-session button").click();
+    await child.waitForURL("**/login");
+    assert.equal((await context.request.get(base + "/api/session")).status(), 401);
+    await fern.locator("summary").click();
+    page.once("dialog", dialog => dialog.accept());
+    await fern.locator(".action-delete").click();
+    await fern.waitFor({ state: "detached" });
+  } finally {
+    await context.close();
+  }
+  await page.locator('[href="#reading"]').click();
+  console.log("Account setup, profile editing, roles, session revocation, preferences and logout passed.");
+};

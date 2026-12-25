@@ -24,9 +24,11 @@
             <summary class="btn-icon" aria-label="{{ t.get("nav.more") }}" title="{{ t.get("nav.more") }}"><svg class="icon" aria-hidden="true"><use href="/static/icons/ui.svg#more"/></svg></summary>
             <div class="menu-panel">
                 <a href="/book/{{ book.id }}/download" download><svg class="icon" aria-hidden="true"><use href="/static/icons/ui.svg#download"/></svg> {{ t.get("book.download") }}</a>
+                {% if can_delete %}
                 <form action="/book/{{ book.id }}/delete?lang={{ t.lang() }}&theme={{ theme }}" method="post" data-delete-confirm="{{ t.get("book.delete_confirm") }}" data-delete-name="{{ book.title }}">
                     <button type="submit" class="action-delete"><svg class="icon" aria-hidden="true"><use href="/static/icons/ui.svg#delete"/></svg> {{ t.get("book.delete") }}</button>
                 </form>
+                {% endif %}
             </div>
         </details>
         <span class="status-message" role="status" data-error="{{ t.get("reader.save_failed") }}"></span>

@@ -54,7 +54,8 @@ fn router(state: AppState) -> Router {
         )
         .route(
             "/api/members/{id}",
-            axum::routing::delete(handlers::api_members::delete_member),
+            axum::routing::delete(handlers::api_members::delete_member)
+                .patch(handlers::api_members::update_member),
         )
         .route("/api/session", get(handlers::api_members::session))
         .route(

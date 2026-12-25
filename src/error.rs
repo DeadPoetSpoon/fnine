@@ -7,6 +7,7 @@ use std::fmt;
 #[allow(dead_code)] // Will be used in Phase 2+
 pub enum AppError {
     BadRequest(String),
+    Forbidden,
     TooLarge,
     Io(std::io::Error),
     TomlSerialize(toml::ser::Error),
@@ -19,6 +20,7 @@ impl fmt::Display for AppError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::BadRequest(message) => write!(f, "{message}"),
+            Self::Forbidden => write!(f, "Permission denied"),
             Self::TooLarge => write!(f, "Resource exceeds the configured limit"),
             Self::Io(e) => write!(f, "IO error: {e}"),
             Self::TomlSerialize(e) => write!(f, "TOML serialize error: {e}"),
@@ -62,6 +64,7 @@ impl IntoResponse for AppError {
     fn into_response(self) -> Response {
         let status = match &self {
             Self::BadRequest(_) => StatusCode::BAD_REQUEST,
+            Self::Forbidden => StatusCode::FORBIDDEN,
             Self::TooLarge => StatusCode::PAYLOAD_TOO_LARGE,
             Self::NotFound(_) => StatusCode::NOT_FOUND,
             _ => StatusCode::INTERNAL_SERVER_ERROR,

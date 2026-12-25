@@ -14,6 +14,20 @@ use std::io::Write;
 use tower::ServiceExt;
 
 mod integrations;
+mod users;
+
+async fn owner_cookie(state: &AppState) -> String {
+    format!(
+        "fnine_session={}",
+        state.start_session("owner").await.unwrap()
+    )
+}
+
+fn owner() -> crate::db::members::CurrentMember {
+    crate::db::members::CurrentMember {
+        member: crate::db::members::Member::owner(),
+    }
+}
 
 fn fixture(path: &std::path::Path, version: &str, chapter: &str, notes: &str) {
     fixture_with_titles(
@@ -257,6 +271,7 @@ async fn request(state: &AppState, method: &str, uri: &str, body: serde_json::Va
     crate::router(state.clone())
         .oneshot(
             Request::builder()
+                .header("cookie", owner_cookie(state).await)
                 .method(method)
                 .uri(uri)
                 .header("content-type", "application/json")
@@ -592,6 +607,7 @@ async fn streams_uploads_cleans_invalid_imports_and_confines_fonts() {
     let invalid = crate::router(state.clone())
         .oneshot(
             Request::builder()
+                .header("cookie", owner_cookie(&state).await)
                 .method("POST")
                 .uri("/upload")
                 .header("content-type", "multipart/form-data; boundary=fixture")
@@ -614,6 +630,7 @@ async fn streams_uploads_cleans_invalid_imports_and_confines_fonts() {
     let uploaded = crate::router(state.clone())
         .oneshot(
             Request::builder()
+                .header("cookie", owner_cookie(&state).await)
                 .method("POST")
                 .uri("/upload")
                 .header("content-type", "multipart/form-data; boundary=fixture")
@@ -627,6 +644,7 @@ async fn streams_uploads_cleans_invalid_imports_and_confines_fonts() {
     let font = crate::router(state.clone())
         .oneshot(
             Request::builder()
+                .header("cookie", owner_cookie(&state).await)
                 .method("POST")
                 .uri("/settings/fonts")
                 .header("content-type", "multipart/form-data; boundary=fixture")
@@ -652,6 +670,7 @@ async fn streams_uploads_cleans_invalid_imports_and_confines_fonts() {
     let rejected = crate::router(state.clone())
         .oneshot(
             Request::builder()
+                .header("cookie", owner_cookie(&state).await)
                 .method("POST")
                 .uri("/settings/fonts/delete")
                 .header("content-type", "application/x-www-form-urlencoded")
@@ -799,6 +818,7 @@ async fn settings_validation_and_library_filters() {
     let response = crate::router(state.clone())
         .oneshot(
             Request::builder()
+                .header("cookie", owner_cookie(&state).await)
                 .method("POST")
                 .uri("/settings")
                 .header("content-type", "application/x-www-form-urlencoded")
@@ -1062,6 +1082,7 @@ async fn rejects_cross_origin_and_large_json() {
     let response = crate::router(state.clone())
         .oneshot(
             Request::builder()
+                .header("cookie", owner_cookie(&state).await)
                 .method("POST")
                 .uri("/settings")
                 .header("host", "localhost:3000")
@@ -1625,7 +1646,7 @@ async fn web_shelf_searches_before_paging_and_keeps_api_pages_independent() {
             .status(),
         StatusCode::BAD_REQUEST
     );
-    let api = crate::services::books(&state, Default::default())
+    let api = crate::services::books(&state, Default::default(), &owner())
         .await
         .unwrap();
     assert_eq!((api.total, api.page_size, api.items.len()), (34, 10, 10));
@@ -1657,13 +1678,14 @@ async fn web_resume_uses_explicit_progress_and_excludes_finished_books() {
         &state,
         &id,
         crate::handlers::api_books::StatusInput { finished: true },
+        &owner(),
     )
     .await
     .unwrap();
     let html = body(request(&state, "GET", "/", serde_json::Value::Null).await).await;
     assert!(!html.contains("continue-reading"));
     assert_eq!(
-        crate::services::recent(&state)
+        crate::services::recent(&state, &owner())
             .await
             .unwrap()
             .progress

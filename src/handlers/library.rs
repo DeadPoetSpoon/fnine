@@ -26,6 +26,7 @@ struct IndexTemplate<'a> {
     q: &'a str,
     filter_query: String,
     numbers: Vec<usize>,
+    user: &'a Member,
     t: &'a Translations,
     theme: &'a str,
     recent: Option<Resume<'a>>,
@@ -100,6 +101,7 @@ fn cover_design(book: &Book) -> (u32, u32) {
 #[derive(Template)]
 #[template(path = "upload.html")]
 struct UploadTemplate<'a> {
+    user: &'a Member,
     t: &'a Translations,
     theme: &'a str,
 }
@@ -137,12 +139,14 @@ impl AnnotationDisplay {
 #[template(path = "book_detail.html")]
 struct BookDetailTemplate<'a> {
     book: &'a Book,
+    can_delete: bool,
     annotations: Page<AnnotationDisplay>,
     position: Option<Position>,
     first_chapter: u32,
     bookmark_page: usize,
     annotations_active: bool,
     file_size_display: String,
+    user: &'a Member,
     t: &'a Translations,
     theme: &'a str,
 }
@@ -167,23 +171,12 @@ fn load_translations(query: &HashMap<String, String>) -> (Translations, String) 
 /// GET / — library home page
 pub async fn home(
     State(state): State<AppState>,
-    current: Option<Extension<CurrentMember>>,
+    Extension(current): Extension<CurrentMember>,
     Query(query): Query<HashMap<String, String>>,
 ) -> Result<Response, AppError> {
     let (t, theme) = load_translations(&query);
-    let library = state.load_books().await?;
-    let current = current.map(|value| value.0).unwrap_or(CurrentMember {
-        member: Member::owner(),
-        authenticated: false,
-    });
+    let visible = state.visible_books(&current.member).await?;
     let progress = state.load_member_progress(&current.member.id).await?;
-    let mut visible = Vec::new();
-    for book in &library.items {
-        let policy = state.book_policy(&book.id).await?;
-        if policy.audience.allows(&current.member, &policy.owner_id) {
-            visible.push(book.clone());
-        }
-    }
     let sort = query.get("sort").map(String::as_str).unwrap_or("uploaded");
     let status = query.get("status").map(String::as_str).unwrap_or("all");
     let q = query.get("q").map(String::as_str).unwrap_or("").trim();
@@ -206,8 +199,9 @@ pub async fn home(
             .entries
             .values()
             .filter_map(|entry| {
-                library
-                    .get(&entry.book_id)
+                visible
+                    .iter()
+                    .find(|book| book.id == entry.book_id)
                     .filter(|b| !b.finished)
                     .map(|b| (b, entry))
             })
@@ -241,6 +235,7 @@ pub async fn home(
         numbers,
         progress: &progress,
         total: visible.len(),
+        user: &current.member,
         t: &t,
         theme: &theme,
         recent,
@@ -253,9 +248,13 @@ pub async fn home(
 }
 
 /// GET /upload — upload form
-pub async fn upload_form(Query(query): Query<HashMap<String, String>>) -> impl IntoResponse {
+pub async fn upload_form(
+    Extension(current): Extension<CurrentMember>,
+    Query(query): Query<HashMap<String, String>>,
+) -> impl IntoResponse {
     let (t, theme) = load_translations(&query);
     let tmpl = UploadTemplate {
+        user: &current.member,
         t: &t,
         theme: &theme,
     };
@@ -267,22 +266,14 @@ pub async fn upload_form(Query(query): Query<HashMap<String, String>>) -> impl I
 /// GET /book/:id — book detail page
 pub async fn book_detail(
     State(state): State<AppState>,
-    current: Option<Extension<CurrentMember>>,
+    Extension(current): Extension<CurrentMember>,
     Path(id): Path<String>,
     Query(query): Query<HashMap<String, String>>,
 ) -> Result<Response, AppError> {
     crate::validation::id(&id)?;
-    let current = current.map(|value| value.0).unwrap_or(CurrentMember {
-        member: Member::owner(),
-        authenticated: false,
-    });
     let existing = state.visible_book(&id, &current).await?;
     crate::epub::migration::upgrade(&state, &existing).await?;
-    let books = state.load_books().await?;
-    let book = books
-        .get(&id)
-        .ok_or_else(|| AppError::NotFound("Book not found".into()))?;
-
+    let book = state.visible_book(&id, &current).await?;
     let annot_store = state.annotations_store(&id);
     let mut annot_data = annot_store.load().await?;
     let access = state.access.load().await?;
@@ -310,14 +301,16 @@ pub async fn book_detail(
         format!("{:.1} MB", book.file_size as f64 / 1048576.0)
     };
 
-    let progress = state.load_progress().await?;
+    let progress = state.load_member_progress(&current.member.id).await?;
     let first_chapter = if book.chapter_count > 1 {
         first_chapter(&state, &id).await
     } else {
         0
     };
     let tmpl = BookDetailTemplate {
-        book,
+        can_delete: current.member.can_upload()
+            && state.book_policy(&id).await?.owner_id == current.member.id,
+        book: &book,
         first_chapter,
         position: progress
             .entries
@@ -334,6 +327,7 @@ pub async fn book_detail(
             pagination::number(query.get("annotation_page"))?,
         ),
         file_size_display,
+        user: &current.member,
         t: &t,
         theme: &theme,
     };
@@ -345,7 +339,7 @@ pub async fn book_detail(
 /// GET /covers/:id — serve cover image
 pub async fn cover_image(
     State(state): State<AppState>,
-    current: Option<Extension<CurrentMember>>,
+    Extension(current): Extension<CurrentMember>,
     Path(id): Path<String>,
 ) -> Result<Response, AppError> {
     crate::validation::id(&id)?;
@@ -353,10 +347,6 @@ pub async fn cover_image(
     let book = books
         .get(&id)
         .ok_or_else(|| AppError::NotFound("Book not found".into()))?;
-    let current = current.map(|value| value.0).unwrap_or(CurrentMember {
-        member: Member::owner(),
-        authenticated: false,
-    });
     let policy = state.book_policy(&id).await?;
     if !policy.audience.allows(&current.member, &policy.owner_id) {
         return Err(AppError::NotFound("Cover not found".into()));

@@ -1,11 +1,12 @@
 use askama::Template;
 use axum::Form;
-use axum::extract::{Multipart, Path, Query, State};
+use axum::extract::{Extension, Multipart, Path, Query, State};
 use axum::response::{IntoResponse, Redirect, Response};
 use serde::Deserialize;
 use std::collections::HashMap;
 use tokio::{fs, io::AsyncReadExt};
 
+use crate::db::members::{CurrentMember, Member};
 use crate::db::settings::Settings;
 use crate::error::AppError;
 use crate::i18n::translations::Translations;
@@ -14,6 +15,8 @@ use crate::state::AppState;
 #[derive(Template)]
 #[template(path = "settings.html")]
 struct SettingsTemplate<'a> {
+    user: &'a Member,
+    users: Vec<Member>,
     settings: &'a Settings,
     t: &'a Translations,
     theme: &'a str,
@@ -47,12 +50,20 @@ fn load_translations(query: &HashMap<String, String>) -> (Translations, String) 
 /// GET /settings
 pub async fn settings_page(
     State(state): State<AppState>,
+    Extension(current): Extension<CurrentMember>,
     Query(query): Query<HashMap<String, String>>,
 ) -> Result<Response, AppError> {
-    let settings = state.load_settings().await?;
+    let user = &current.member;
+    let settings = state.preferences(user).await?;
     let (t, theme) = load_translations(&query);
     let fonts = state.fonts.load().await?.fonts;
     let tmpl = SettingsTemplate {
+        user,
+        users: if user.is_owner() {
+            state.members.load().await?.members
+        } else {
+            vec![]
+        },
         settings: &settings,
         t: &t,
         theme: &theme,
@@ -66,6 +77,7 @@ pub async fn settings_page(
 /// POST /settings
 pub async fn save_settings(
     State(state): State<AppState>,
+    Extension(current): Extension<CurrentMember>,
     Form(form): Form<SettingsForm>,
 ) -> Result<Redirect, AppError> {
     if !["zh", "en"].contains(&form.language.as_str())
@@ -79,16 +91,25 @@ pub async fn save_settings(
     }
     let lang = form.language.clone();
     let theme = form.theme.clone();
-    state
-        .settings
-        .save(&Settings {
-            language: form.language,
-            theme: form.theme,
-            font_size: form.font_size,
-            font_family: form.font_family,
-        })
-        .await?;
-    state.invalidate_settings_cache();
+    let settings = Settings {
+        language: form.language,
+        theme: form.theme,
+        font_size: form.font_size,
+        font_family: form.font_family,
+    };
+    if current.member.id == "owner" {
+        state.settings.save(&settings).await?;
+        state.invalidate_settings_cache();
+    } else {
+        let mut data = state.members.load().await?;
+        let user = data
+            .members
+            .iter_mut()
+            .find(|m| m.id == current.member.id)
+            .ok_or_else(|| AppError::NotFound("User".into()))?;
+        user.preferences = Some(settings);
+        state.members.save(&data).await?;
+    }
 
     Ok(Redirect::to(&format!(
         "/settings?lang={lang}&theme={theme}"
@@ -156,6 +177,15 @@ pub async fn delete_font(
             state.settings.save(&settings).await?;
             state.invalidate_settings_cache();
         }
+        let mut data = state.members.load().await?;
+        for user in &mut data.members {
+            if let Some(prefs) = &mut user.preferences
+                && prefs.font_family == *name
+            {
+                prefs.font_family.clear();
+            }
+        }
+        state.members.save(&data).await?;
         crate::state::remove_if_exists(&state.fonts_dir().join(name)).await?;
         let mut inventory = state.fonts.load().await?;
         inventory.fonts.retain(|font| font.id != *name);

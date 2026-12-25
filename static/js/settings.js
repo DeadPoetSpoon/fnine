@@ -5,6 +5,73 @@
   const warning = document.getElementById("font-warning");
   const error = document.getElementById("font-error");
   const upload = document.getElementById("font-upload-input");
+  const links = Array.from(document.querySelectorAll(".settings-nav a"));
+  const messages = document.getElementById("user-feedback");
+  function showPanel() {
+    const active = links.find(link => link.hash === location.hash) || links[0];
+    for (const link of links) {
+      const selected = link === active;
+      if (selected) link.setAttribute("aria-current", "location");
+      else link.removeAttribute("aria-current");
+      document.getElementById(link.hash.slice(1)).hidden = !selected;
+    }
+    messages.textContent = "";
+  }
+  window.addEventListener("hashchange", showPanel);
+  showPanel();
+
+  document.addEventListener("submit", async function (event) {
+    const target = event.target;
+    if (!target.matches(".user-form")) return;
+    event.preventDefault();
+    if (target.hasAttribute("aria-busy")) return;
+    const button = event.submitter;
+    const deleting = !!button?.dataset.confirm;
+    if (deleting && !window.fnineConfirmDelete(button.dataset.confirm, button.dataset.name)) return;
+    const data = Object.fromEntries(new FormData(target));
+    const status = target.querySelector("[role=status]");
+    messages.textContent = "";
+    status.className = "save-error";
+    status.textContent = "";
+    if ("confirm_pin" in data && data.confirm_pin !== data.pin) {
+      status.textContent = messages.dataset.mismatch;
+      return;
+    }
+    delete data.confirm_pin;
+    target.setAttribute("aria-busy", "true");
+    target.inert = true;
+    try {
+      const response = await fetch(target.action, {
+        method: deleting ? "DELETE" : target.dataset.method,
+        headers: { "Content-Type": "application/json" },
+        body: deleting ? undefined : JSON.stringify(data)
+      });
+      if (response.status === 401) { location.assign("/login"); return; }
+      if (!response.ok) {
+        const { error } = await response.json();
+        status.textContent = messages.dataset[error] || messages.dataset.failed;
+        return;
+      }
+      // Keep the unsaved reading preview intact when account data changes.
+      const page = await fetch(location.href);
+      if (!page.ok || page.redirected) { location.reload(); return; }
+      const result = new DOMParser().parseFromString(await page.text(), "text/html");
+      const own = !!target.closest("#account");
+      for (const id of own ? ["member-session", "account", "users"] : ["users"]) {
+        const node = document.getElementById(id);
+        const fresh = result.getElementById(id);
+        if (node && fresh) node.replaceChildren(...fresh.children);
+      }
+      messages.textContent = messages.dataset.saved;
+      document.querySelector(own ? "#account input" : "#users summary")?.focus({ preventScroll: true });
+    } catch (_) {
+      status.textContent = messages.dataset.failed;
+    } finally {
+      target.removeAttribute("aria-busy");
+      target.inert = false;
+    }
+  });
+
   let currentFont;
   let face;
 
@@ -34,6 +101,7 @@
 
   form.addEventListener("input", update);
   update();
+  if (!upload) return;
   upload.addEventListener("change", function () {
     if (upload.files.length) upload.form.requestSubmit();
   });

@@ -1,5 +1,6 @@
+use crate::db::members::CurrentMember;
 use axum::Json;
-use axum::extract::State;
+use axum::extract::{Extension, State};
 use serde::Serialize;
 
 use crate::error::AppError;
@@ -26,20 +27,28 @@ pub struct RecentProgress {
 /// GET /api/recent — return the last-read book as JSON
 pub async fn recent_book(
     State(state): State<AppState>,
+    Extension(current): Extension<CurrentMember>,
 ) -> Result<Json<RecentBookOutput>, AppError> {
-    Ok(Json(recent(&state).await?))
+    Ok(Json(recent(&state, &current).await?))
 }
 
-pub async fn recent(state: &AppState) -> Result<RecentBookOutput, AppError> {
-    let progress_data = state.load_progress().await?;
+pub async fn recent(
+    state: &AppState,
+    current: &CurrentMember,
+) -> Result<RecentBookOutput, AppError> {
+    let progress_data = state.load_member_progress(&current.member.id).await?;
 
-    let books = state.load_books().await?;
+    let books = state.visible_books(&current.member).await?;
 
     // Find the most recently updated progress entry
-    let latest = progress_data
-        .entries
-        .values()
-        .filter_map(|entry| books.get(&entry.book_id).map(|book| (book, entry)))
+    let latest = books
+        .iter()
+        .filter_map(|book| {
+            progress_data
+                .entries
+                .get(&book.id)
+                .map(|entry| (book, entry))
+        })
         .max_by_key(|(_, e)| e.updated_at);
 
     match latest {
@@ -58,7 +67,7 @@ pub async fn recent(state: &AppState) -> Result<RecentBookOutput, AppError> {
         }),
         None => {
             // No reading progress yet – return the most recently uploaded book instead
-            let latest_book = books.items.iter().max_by_key(|b| b.uploaded_at);
+            let latest_book = books.iter().max_by_key(|b| b.uploaded_at);
 
             match latest_book {
                 Some(book) => Ok(RecentBookOutput {

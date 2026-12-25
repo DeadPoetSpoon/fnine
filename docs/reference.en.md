@@ -2,7 +2,7 @@
 
 [Home](../README.md) · [简体中文](reference.zh.md)
 
-Current implementation details. Member authentication and private-content encryption are [future design](identity.en.md).
+This guide describes the current implementation. Private content encryption remains a [proposal](identity.en.md).
 
 ## Web library
 
@@ -26,11 +26,11 @@ Limits: 50 MiB EPUB multipart requests, 10 MiB font files (plus bounded multipar
 
 ## Private Deployment and Backups
 
-There is **no authentication**: anyone able to reach the server can read, upload, edit, or delete data. Keep the default loopback publication or use a trusted private network/authenticated reverse proxy. Deliberate LAN access requires `FNINE_HOST=0.0.0.0` for source runs and an intentional host port binding for Docker.
+Complete owner PIN setup locally before sharing access. Keep the default loopback publication or use a trusted private network/authenticated reverse proxy. Deliberate LAN access requires `FNINE_HOST=0.0.0.0` for source runs and an intentional host port binding for Docker.
 
 The container runs as **root by default** for compatibility with existing data mounts; upgrading does not require changing ownership to UID `10001`. For optional non-root operation, add `--user fnine:fnine` to `docker run` before the image name. This account uses UID/GID `10001`; stop FNine and ensure the entire mounted data directory is writable by that identity before switching. Non-root operation limits container privileges but is not the default.
 
-Mutation requests with a browser Origin must match the host and scheme; cross-site Fetch Metadata requests are rejected. Non-browser clients without Origin remain supported. A trusted HTTPS reverse proxy must preserve Host and set `X-Forwarded-Proto: https`; never expose this unauthenticated service publicly merely because it has Origin checks.
+Mutation requests with a browser Origin must match the host and scheme; cross-site Fetch Metadata requests are rejected. Non-browser clients without Origin remain supported. A trusted HTTPS reverse proxy must preserve Host and set `X-Forwarded-Proto: https`. Keep the service on a trusted network.
 
 To back up: stop FNine, copy the **entire** data directory (including EPUBs, fonts, TOML, journals, and migration backups), then restart. To restore: stop FNine, restore that complete copy, correct ownership, and restart one instance. Do not edit TOML behind a running instance or copy a live directory as if it were a consistent snapshot. The data directory must be trusted local storage, not writable by untrusted users.
 
@@ -78,11 +78,13 @@ The new JSON API lives under `/api/v1`. Its generated OpenAPI document is at `/o
 
 Lists return `{items, page, page_size, total, pages}`, with 10 items per page. Pages start at 1 and clamp to the last page. Book `sort` accepts `uploaded` (default), `last_read`, `title`, `author`; `status` accepts `all` (default), `unread`, `reading`, `finished`. API language defaults to `zh` independently of web settings. Use original zero-based EPUB spine indices from the TOC. Positions are normalized UTF-16 offsets (0–1) in canonical chapter text, not byte offsets. EPUB notes are returned separately and do not contribute to text positions.
 
+After login, keep the cookie file containing `fnine_session` readable only by your user. The examples use `cookies.txt`. The API returns 401 if the session is missing or invalid.
+
 ```sh
-curl https://YOUR-HOST.ts.net/api/v1/books
-curl -X PUT https://YOUR-HOST.ts.net/api/v1/books/BOOK-ID/progress \
+curl -b cookies.txt https://YOUR-HOST.ts.net/api/v1/books
+curl -b cookies.txt -X PUT https://YOUR-HOST.ts.net/api/v1/books/BOOK-ID/progress \
   -H 'Content-Type: application/json' -d '{"chapter":0,"position":0.5}'
-curl -X PATCH https://YOUR-HOST.ts.net/api/v1/books/BOOK-ID/status \
+curl -b cookies.txt -X PATCH https://YOUR-HOST.ts.net/api/v1/books/BOOK-ID/status \
   -H 'Content-Type: application/json' -d '{"finished":true}'
 ```
 
@@ -90,7 +92,7 @@ Creation returns 201, and deletion returns an empty 204. Errors use `{"error":".
 
 ### MCP
 
-Configure a remote MCP server with **Streamable HTTP** at `https://YOUR-HOST.ts.net/mcp`. No token is required. The client must be able to reach that Tailscale host. This version provides tools only, without stdio, Prompts, or Resources.
+Configure a remote MCP server with **Streamable HTTP** at `https://YOUR-HOST.ts.net/mcp`. Send the original owner’s `fnine_session` cookie with each request. The client must be able to reach that Tailscale host. This version provides tools only, without stdio, Prompts, or Resources.
 
 The 16 tools are `list_books`, `get_book`, `get_recent`, `get_toc`, `get_chapter`, `get_progress`, `save_progress`, `set_status`, `list_bookmarks`, `create_bookmark`, `rename_bookmark`, `delete_bookmark`, `list_annotations`, `create_annotation`, `edit_annotation`, and `delete_annotation`. Discover their input schemas through MCP; capabilities match the versioned REST API.
 
@@ -98,7 +100,7 @@ Example arguments: `get_chapter`: `{"book_id":"BOOK-ID","chapter":0,"lang":"en"}
 
 Read tools carry read-only annotations. Delete tools carry destructive annotations and instruct clients to confirm with the user. Business failures return MCP tool error results. Web, REST, and MCP share validation, persistence, migrations, and cache invalidation. Only individual MCP business operations acquire the data lock; initialization, discovery, and persistent connections do not hold it.
 
-Web, REST, and MCP remain unauthenticated and use your trusted private network or authenticating proxy. No cross-origin CORS access is enabled. Browser writes must be same-origin; programmatic clients without `Origin` can call directly.
+Web, REST and MCP requests use login sessions. Browser writes must be same-origin. Clients without an `Origin` header also need a valid session.
 
 Run browser regressions against
 

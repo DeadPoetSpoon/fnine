@@ -238,40 +238,48 @@ impl AppState {
         self.sessions.lock().await.remove(token);
     }
 
-    pub async fn current_member(&self, cookie: Option<&str>) -> CurrentMember {
-        let token = cookie.and_then(|cookie| {
-            cookie.split(';').find_map(|part| {
-                let (name, value) = part.trim().split_once('=')?;
-                (name == "fnine_session").then_some(value)
-            })
-        });
-        let member_id = match token {
-            Some(token) => self.sessions.lock().await.get(token).cloned(),
-            None => None,
-        };
-        if let Some(id) = member_id
-            && let Ok(member) = self.member(&id).await
-        {
-            return CurrentMember {
-                member,
-                authenticated: true,
-            };
-        }
-        let member = self
-            .members
-            .load()
+    pub async fn revoke_sessions(&self, id: &str, keep: Option<&str>) {
+        self.sessions
+            .lock()
             .await
-            .ok()
-            .and_then(|data| {
-                data.members
-                    .into_iter()
-                    .find(|member| member.role == crate::db::members::MemberRole::Owner)
-            })
-            .unwrap_or_else(Member::owner);
-        CurrentMember {
-            member,
-            authenticated: false,
+            .retain(|token, user| user != id || Some(token.as_str()) == keep);
+    }
+
+    pub async fn current_member(
+        &self,
+        token: Option<&str>,
+    ) -> Result<Option<CurrentMember>, AppError> {
+        let Some(token) = token else {
+            return Ok(None);
+        };
+        let Some(id) = self.sessions.lock().await.get(token).cloned() else {
+            return Ok(None);
+        };
+        let member = self.member(&id).await?;
+        Ok(Some(CurrentMember { member }))
+    }
+
+    pub async fn preferences(&self, member: &Member) -> Result<Settings, AppError> {
+        if member.id == "owner" {
+            return self.load_settings().await;
         }
+        Ok(member.preferences.clone().unwrap_or_default())
+    }
+
+    pub async fn visible_books(&self, member: &Member) -> Result<Vec<Book>, AppError> {
+        let access = self.access.load().await?;
+        let mut visible = Vec::new();
+        for book in &self.load_books().await?.items {
+            let policy = access.books.get(&book.id).cloned().unwrap_or_default();
+            if policy.audience.allows(member, &policy.owner_id) {
+                let mut book = book.clone();
+                if member.id != "owner" {
+                    book.finished = member.finished.contains(&book.id);
+                }
+                visible.push(book);
+            }
+        }
+        Ok(visible)
     }
 
     pub async fn book_policy(&self, id: &str) -> Result<AccessPolicy, AppError> {
@@ -286,7 +294,10 @@ impl AppState {
     }
 
     pub async fn visible_book(&self, id: &str, current: &CurrentMember) -> Result<Book, AppError> {
-        let book = self.book(id).await?;
+        let mut book = self.book(id).await?;
+        if current.member.id != "owner" {
+            book.finished = current.member.finished.contains(id);
+        }
         let policy = self.book_policy(id).await?;
         if !policy.audience.allows(&current.member, &policy.owner_id) {
             return Err(AppError::NotFound("Book not found".into()));
@@ -376,7 +387,12 @@ impl AppState {
         )
         .await?;
         let mut progress = self.progress.load().await?;
-        progress.entries.remove(id);
+        progress.entries.retain(|_, entry| entry.book_id != id);
+        let mut users = self.members.load().await?;
+        for member in &mut users.members {
+            member.finished.remove(id);
+        }
+        self.members.save(&users).await?;
         self.progress.save(&progress).await?;
         remove_if_exists(
             &self
@@ -485,17 +501,13 @@ impl AppState {
     }
 
     pub async fn load_member_progress(&self, member_id: &str) -> Result<ProgressData, AppError> {
-        let data = self.progress.load().await?;
-        if member_id == "owner" {
-            return Ok(data);
-        }
-        let prefix = format!("{member_id}:");
-        let mut entries = HashMap::new();
-        for (key, entry) in data.entries {
-            if key.starts_with(&prefix) {
-                entries.insert(entry.book_id.clone(), entry);
-            }
-        }
+        let data = self.load_progress().await?;
+        let entries = data
+            .entries
+            .iter()
+            .filter(|(key, entry)| **key == Self::progress_key(member_id, &entry.book_id))
+            .map(|(_, entry)| (entry.book_id.clone(), entry.clone()))
+            .collect();
         Ok(ProgressData { entries })
     }
 

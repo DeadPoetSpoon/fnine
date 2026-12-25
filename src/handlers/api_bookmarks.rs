@@ -92,7 +92,7 @@ async fn default_name(
 
 pub async fn list(
     State(state): State<AppState>,
-    current: Option<Extension<CurrentMember>>,
+    Extension(current): Extension<CurrentMember>,
     Path(id): Path<String>,
     Query(query): Query<HashMap<String, String>>,
 ) -> Result<Json<Page<Bookmark>>, AppError> {
@@ -101,10 +101,7 @@ pub async fn list(
             &state,
             &id,
             pagination::number(query.get("page"))?,
-            &current.map(|value| value.0).unwrap_or(CurrentMember {
-                member: Member::owner(),
-                authenticated: false,
-            }),
+            &current,
         )
         .await?,
     ))
@@ -121,7 +118,6 @@ pub async fn list_bookmarks(
         page,
         &CurrentMember {
             member: Member::owner(),
-            authenticated: false,
         },
     )
     .await
@@ -147,15 +143,11 @@ pub async fn list_bookmarks_as(
 
 pub async fn create(
     State(state): State<AppState>,
-    current: Option<Extension<CurrentMember>>,
+    Extension(current): Extension<CurrentMember>,
     Path(id): Path<String>,
     Query(query): Query<HashMap<String, String>>,
     Json(input): Json<CreateInput>,
 ) -> Result<(StatusCode, Json<Bookmark>), AppError> {
-    let current = current.map(|value| value.0).unwrap_or(CurrentMember {
-        member: Member::owner(),
-        authenticated: false,
-    });
     let bookmark = create_bookmark_as(
         &state,
         &id,
@@ -180,7 +172,6 @@ pub async fn create_bookmark(
         lang,
         &CurrentMember {
             member: Member::owner(),
-            authenticated: false,
         },
     )
     .await
@@ -224,7 +215,7 @@ pub async fn create_bookmark_as(
 
 pub async fn rename(
     State(state): State<AppState>,
-    current: Option<Extension<CurrentMember>>,
+    Extension(current): Extension<CurrentMember>,
     Path((id, bid)): Path<(String, String)>,
     Query(query): Query<HashMap<String, String>>,
     Json(input): Json<RenameInput>,
@@ -236,10 +227,7 @@ pub async fn rename(
             &bid,
             input,
             query.get("lang").map(String::as_str).unwrap_or("zh"),
-            &current.map(|value| value.0).unwrap_or(CurrentMember {
-                member: Member::owner(),
-                authenticated: false,
-            }),
+            &current,
         )
         .await?,
     ))
@@ -260,7 +248,6 @@ pub async fn rename_bookmark(
         lang,
         &CurrentMember {
             member: Member::owner(),
-            authenticated: false,
         },
     )
     .await
@@ -296,19 +283,10 @@ pub async fn rename_bookmark_as(
 
 pub async fn delete(
     State(state): State<AppState>,
-    current: Option<Extension<CurrentMember>>,
+    Extension(current): Extension<CurrentMember>,
     Path((id, bid)): Path<(String, String)>,
 ) -> Result<StatusCode, AppError> {
-    delete_bookmark_as(
-        &state,
-        &id,
-        &bid,
-        &current.map(|value| value.0).unwrap_or(CurrentMember {
-            member: Member::owner(),
-            authenticated: false,
-        }),
-    )
-    .await?;
+    delete_bookmark_as(&state, &id, &bid, &current).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -319,7 +297,6 @@ pub async fn delete_bookmark(state: &AppState, id: &str, bid: &str) -> Result<()
         bid,
         &CurrentMember {
             member: Member::owner(),
-            authenticated: false,
         },
     )
     .await

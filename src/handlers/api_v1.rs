@@ -45,6 +45,7 @@ impl IntoResponse for ApiError {
         let status = match self.0 {
             AppError::BadRequest(_) => StatusCode::BAD_REQUEST,
             AppError::NotFound(_) => StatusCode::NOT_FOUND,
+            AppError::Forbidden => StatusCode::FORBIDDEN,
             AppError::TooLarge => StatusCode::PAYLOAD_TOO_LARGE,
             _ => StatusCode::INTERNAL_SERVER_ERROR,
         };
@@ -91,24 +92,7 @@ pub async fn list_books(
     Extension(current): Extension<CurrentMember>,
     Query(query): Query<BookListQuery>,
 ) -> Result<Json<Page<BookOutput>>, ApiError> {
-    let mut output = services::books(&state, query).await?;
-    if current.authenticated {
-        let mut visible_items = Vec::new();
-        for book in std::mem::take(&mut output.items) {
-            let policy = state.book_policy(&book.id).await?;
-            if policy.audience.allows(&current.member, &policy.owner_id) {
-                visible_items.push(book);
-            }
-        }
-        output.items = visible_items;
-        output.total = output.items.len();
-        output.pages = if output.total == 0 {
-            0
-        } else {
-            output.total.div_ceil(output.page_size)
-        };
-    }
-    Ok(Json(output))
+    Ok(Json(services::books(&state, query, &current).await?))
 }
 
 #[utoipa::path(get, path = "/api/v1/recent", tag = "Books", responses((status = 200, body = RecentBookOutput), (status = 404, body = ErrorOutput), (status = 500, body = ErrorOutput)))]
@@ -116,13 +100,7 @@ pub async fn recent(
     State(state): State<AppState>,
     Extension(current): Extension<CurrentMember>,
 ) -> Result<Json<RecentBookOutput>, ApiError> {
-    let recent = services::recent(&state).await?;
-    let id = recent.reader_url.rsplit('/').nth(1).unwrap_or_default();
-    let policy = state.book_policy(id).await?;
-    if !policy.audience.allows(&current.member, &policy.owner_id) {
-        return Err(AppError::NotFound("No visible recent book".into()).into());
-    }
-    Ok(Json(recent))
+    Ok(Json(services::recent(&state, &current).await?))
 }
 
 #[utoipa::path(get, path = "/api/v1/books/{id}", tag = "Books", params(("id" = String, Path, description = "Book UUID")), responses((status = 200, body = BookOutput), (status = 400, body = ErrorOutput), (status = 404, body = ErrorOutput), (status = 500, body = ErrorOutput)))]
@@ -131,8 +109,7 @@ pub async fn book(
     Extension(current): Extension<CurrentMember>,
     Path(id): Path<String>,
 ) -> Result<Json<BookOutput>, ApiError> {
-    state.visible_book(&id, &current).await?;
-    Ok(Json(services::book(&state, &id).await?))
+    Ok(Json(services::book(&state, &id, &current).await?))
 }
 
 #[utoipa::path(get, path = "/api/v1/books/{id}/toc", tag = "Reading", params(("id" = String, Path), LanguageQuery), responses((status = 200, body = Vec<TocEntry>), (status = 400, body = ErrorOutput), (status = 404, body = ErrorOutput), (status = 500, body = ErrorOutput)))]
@@ -142,8 +119,9 @@ pub async fn toc(
     Path(id): Path<String>,
     Query(query): Query<LanguageQuery>,
 ) -> Result<Json<Vec<TocEntry>>, ApiError> {
-    state.visible_book(&id, &current).await?;
-    Ok(Json(services::toc(&state, &id, query.language()?).await?))
+    Ok(Json(
+        services::toc(&state, &id, query.language()?, &current).await?,
+    ))
 }
 
 #[utoipa::path(get, path = "/api/v1/books/{id}/chapters/{chapter}", tag = "Reading", params(("id" = String, Path), ("chapter" = u32, Path, description = "Original EPUB spine index, starting at zero"), LanguageQuery), responses((status = 200, body = ChapterOutput), (status = 400, body = ErrorOutput), (status = 404, body = ErrorOutput), (status = 500, body = ErrorOutput)))]
@@ -153,9 +131,8 @@ pub async fn chapter(
     Path((id, chapter)): Path<(String, u32)>,
     Query(query): Query<LanguageQuery>,
 ) -> Result<Json<ChapterOutput>, ApiError> {
-    state.visible_book(&id, &current).await?;
     Ok(Json(
-        services::chapter(&state, &id, chapter, query.language()?).await?,
+        services::chapter(&state, &id, chapter, query.language()?, &current).await?,
     ))
 }
 
@@ -165,8 +142,7 @@ pub async fn progress(
     Extension(current): Extension<CurrentMember>,
     Path(id): Path<String>,
 ) -> Result<Json<Option<ProgressOutput>>, ApiError> {
-    state.visible_book(&id, &current).await?;
-    Ok(Json(services::progress(&state, &id).await?))
+    Ok(Json(services::progress(&state, &id, &current).await?))
 }
 
 #[utoipa::path(put, path = "/api/v1/books/{id}/progress", tag = "Reading", params(("id" = String, Path)), request_body = PositionInput, responses((status = 200, body = ProgressOutput), (status = 400, body = ErrorOutput), (status = 404, body = ErrorOutput), (status = 500, body = ErrorOutput)))]
@@ -186,7 +162,7 @@ pub async fn save_progress(
         &current,
     )
     .await?;
-    Ok(Json(services::progress(&state, &id).await?))
+    Ok(Json(services::progress(&state, &id, &current).await?))
 }
 
 #[utoipa::path(patch, path = "/api/v1/books/{id}/status", tag = "Reading", params(("id" = String, Path)), request_body = StatusInput, responses((status = 200, body = StatusOutput), (status = 400, body = ErrorOutput), (status = 404, body = ErrorOutput), (status = 500, body = ErrorOutput)))]
@@ -196,8 +172,7 @@ pub async fn set_status(
     Path(id): Path<String>,
     Json(input): Json<StatusInput>,
 ) -> Result<Json<StatusOutput>, ApiError> {
-    state.visible_book(&id, &current).await?;
-    api_books::update_status(&state, &id, input).await?;
+    api_books::update_status(&state, &id, input, &current).await?;
     Ok(Json(StatusOutput {
         finished: input.finished,
     }))
@@ -265,7 +240,7 @@ pub async fn annotations(
     Query(query): Query<AnnotationQuery>,
 ) -> Result<Json<Page<AnnotationOutput>>, ApiError> {
     if let Some(chapter) = query.chapter {
-        let book = state.book(&id).await?;
+        let book = state.visible_book(&id, &current).await?;
         if chapter >= book.chapter_count {
             return Err(AppError::BadRequest("Chapter out of range".into()).into());
         }
@@ -321,7 +296,7 @@ pub async fn delete_annotation(
 
 #[derive(OpenApi)]
 #[openapi(
-    info(title = "FNine API", description = "No authentication. Use a trusted private network or authenticating proxy. Lists use 10 items per page; pages start at 1 and clamp to the last page. Book sort: uploaded (default), last_read, title, author. Status filter: all (default), unread, reading, finished. Language: zh (default) or en. Chapter indices are original zero-based EPUB spine indices. Positions are normalized UTF-16 offsets in canonical chapter text, from 0 to 1. Malformed JSON returns 400/422, unsupported media type 415, oversized bodies 413, cross-origin writes 403, unsupported methods 405; all errors use ErrorOutput."),
+    info(title = "FNine API", description = "Sign in via /login and include the fnine_session cookie. Use a trusted private network or authenticating proxy. Lists use 10 items per page; pages start at 1 and clamp to the last page. Book sort: uploaded (default), last_read, title, author. Status filter: all (default), unread, reading, finished. Language: zh (default) or en. Chapter indices are original zero-based EPUB spine indices. Positions are normalized UTF-16 offsets in canonical chapter text, from 0 to 1. Malformed JSON returns 400/422, unsupported media type 415, oversized bodies 413, cross-origin writes 403, unsupported methods 405; all errors use ErrorOutput."),
     paths(list_books, recent, book, toc, chapter, progress, save_progress, set_status, bookmarks, create_bookmark, rename_bookmark, delete_bookmark, annotations, create_annotation, edit_annotation, delete_annotation),
     components(schemas(ErrorOutput)),
     servers((url = "/", description = "Current FNine server"))

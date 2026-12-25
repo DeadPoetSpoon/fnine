@@ -24,13 +24,9 @@ pub struct ProgressOutput {
 /// POST /api/progress — save reading progress
 pub async fn save_progress(
     State(state): State<AppState>,
-    current: Option<Extension<CurrentMember>>,
+    Extension(current): Extension<CurrentMember>,
     Json(input): Json<ProgressInput>,
 ) -> Result<Json<ProgressOutput>, AppError> {
-    let current = current.map(|value| value.0).unwrap_or(CurrentMember {
-        member: Member::owner(),
-        authenticated: false,
-    });
     save_as(&state, input, &current).await?;
     Ok(Json(ProgressOutput { ok: true }))
 }
@@ -41,7 +37,6 @@ pub async fn save(state: &AppState, input: ProgressInput) -> Result<(), AppError
         input,
         &CurrentMember {
             member: Member::owner(),
-            authenticated: false,
         },
     )
     .await

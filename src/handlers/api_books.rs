@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 use crate::db::access::{AccessPolicy, Audience};
 use crate::db::books::Book;
-use crate::db::members::{CurrentMember, Member, MemberRole};
+use crate::db::members::{CurrentMember, MemberRole};
 use crate::epub::parser::extract_metadata;
 use crate::error::AppError;
 use crate::state::AppState;
@@ -30,17 +30,13 @@ pub struct AudienceInput {
 
 pub async fn set_audience(
     State(state): State<AppState>,
-    current: Option<Extension<CurrentMember>>,
+    Extension(current): Extension<CurrentMember>,
     Path(id): Path<String>,
     Json(input): Json<AudienceInput>,
 ) -> Result<Json<serde_json::Value>, AppError> {
-    let current = current.map(|value| value.0).unwrap_or(CurrentMember {
-        member: Member::owner(),
-        authenticated: false,
-    });
     let book = state.visible_book(&id, &current).await?;
     let policy = state.book_policy(&id).await?;
-    if policy.owner_id != current.member.id {
+    if !current.member.can_upload() || policy.owner_id != current.member.id {
         return Err(AppError::NotFound("Book not found".into()));
     }
     state
@@ -57,21 +53,35 @@ pub async fn set_audience(
 
 pub async fn set_status(
     State(state): State<AppState>,
-    current: Option<Extension<CurrentMember>>,
+    Extension(current): Extension<CurrentMember>,
     Path(id): Path<String>,
     Json(input): Json<StatusInput>,
 ) -> Result<Json<serde_json::Value>, AppError> {
-    let current = current.map(|value| value.0).unwrap_or(CurrentMember {
-        member: Member::owner(),
-        authenticated: false,
-    });
-    state.visible_book(&id, &current).await?;
-    update_status(&state, &id, input).await?;
+    update_status(&state, &id, input, &current).await?;
     Ok(Json(serde_json::json!({ "finished": input.finished })))
 }
 
-pub async fn update_status(state: &AppState, id: &str, input: StatusInput) -> Result<(), AppError> {
-    state.book(id).await?;
+pub async fn update_status(
+    state: &AppState,
+    id: &str,
+    input: StatusInput,
+    current: &CurrentMember,
+) -> Result<(), AppError> {
+    state.visible_book(id, current).await?;
+    if current.member.id != "owner" {
+        let mut data = state.members.load().await?;
+        let member = data
+            .members
+            .iter_mut()
+            .find(|m| m.id == current.member.id)
+            .ok_or_else(|| AppError::NotFound("User".into()))?;
+        if input.finished {
+            member.finished.insert(id.to_owned());
+        } else {
+            member.finished.remove(id);
+        }
+        return state.members.save(&data).await;
+    }
     let mut data = state.books.load().await?;
     let book = data
         .books
@@ -87,14 +97,10 @@ pub async fn update_status(state: &AppState, id: &str, input: StatusInput) -> Re
 /// POST /upload
 pub async fn upload_book(
     State(state): State<AppState>,
-    current: Option<Extension<CurrentMember>>,
+    Extension(current): Extension<CurrentMember>,
     Query(query): Query<HashMap<String, String>>,
     mut multipart: Multipart,
 ) -> Result<Response, AppError> {
-    let current = current.map(|value| value.0).unwrap_or(CurrentMember {
-        member: Member::owner(),
-        authenticated: false,
-    });
     if matches!(current.member.role, MemberRole::Child) {
         return Err(AppError::NotFound("Upload not available".into()));
     }
@@ -230,14 +236,10 @@ pub async fn upload_book(
 /// GET /book/:id/download — stream the original EPUB as an attachment.
 pub async fn download_book(
     State(state): State<AppState>,
-    current: Option<Extension<CurrentMember>>,
+    Extension(current): Extension<CurrentMember>,
     Path(id): Path<String>,
     request: Request,
 ) -> Result<Response, AppError> {
-    let current = current.map(|value| value.0).unwrap_or(CurrentMember {
-        member: Member::owner(),
-        authenticated: false,
-    });
     let book = state.visible_book(&id, &current).await?;
 
     // Only use the stored UUID for the path; the upload filename is for display.
@@ -287,20 +289,16 @@ pub async fn download_book(
 /// POST /book/:id/delete
 pub async fn delete_book(
     State(state): State<AppState>,
-    current: Option<Extension<CurrentMember>>,
+    Extension(current): Extension<CurrentMember>,
     Path(id): Path<String>,
     Query(query): Query<HashMap<String, String>>,
 ) -> Result<Redirect, AppError> {
     let lang = query.get("lang").map(|s| s.as_str()).unwrap_or("zh");
     let theme = query.get("theme").map(|s| s.as_str()).unwrap_or("light");
 
-    let current = current.map(|value| value.0).unwrap_or(CurrentMember {
-        member: Member::owner(),
-        authenticated: false,
-    });
     state.visible_book(&id, &current).await?;
     let policy = state.book_policy(&id).await?;
-    if policy.owner_id != current.member.id {
+    if !current.member.can_upload() || policy.owner_id != current.member.id {
         return Err(AppError::NotFound("Book not found".into()));
     }
     let journal = crate::db::store::Store::<crate::db::books::BooksData>::new(

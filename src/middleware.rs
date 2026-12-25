@@ -11,18 +11,10 @@ pub async fn coordinate(
     mut request: Request,
     next: Next,
 ) -> Response {
-    let current = state
-        .current_member(
-            request
-                .headers()
-                .get("cookie")
-                .and_then(|value| value.to_str().ok()),
-        )
-        .await;
-    request.extensions_mut().insert(current);
     let api = request.uri().path() == "/api/v1" || request.uri().path().starts_with("/api/v1/");
     let mcp = request.uri().path() == "/mcp";
-    let no_cache = api || matches!(request.uri().path(), "/sw.js" | "/manifest.webmanifest");
+    let path = request.uri().path();
+    let no_cache = !path.starts_with("/static/");
     if !matches!(
         *request.method(),
         Method::GET | Method::HEAD | Method::OPTIONS
@@ -73,16 +65,53 @@ pub async fn coordinate(
             .await;
         }
     }
-    if mcp {
-        return response_headers(next.run(request).await, true);
+    if path.starts_with("/static/") || matches!(path, "/sw.js" | "/manifest.webmanifest") {
+        return response_headers(next.run(request).await, no_cache);
     }
-    let _guard = state.coordinator.lock().await;
-    if api {
-        return response_headers(json_error(true, next.run(request).await).await, true);
-    }
-    let settings = match state.load_settings().await {
-        Ok(settings) => settings,
+    // MCP tools acquire the coordinator themselves.
+    let _guard = if mcp {
+        None
+    } else {
+        Some(state.coordinator.lock().await)
+    };
+    let token = crate::handlers::api_members::session_token(request.headers());
+    let current = match state.current_member(token).await {
+        Ok(user) => user,
         Err(error) => return json_error(api, error.into_response()).await,
+    };
+    let settings = if let Some(current) = current {
+        let user = &current.member;
+        if (mcp && user.id != "owner")
+            || (path == "/upload" && !user.can_upload())
+            || (matches!(path, "/settings/fonts" | "/settings/fonts/delete") && !user.is_owner())
+        {
+            return response_headers(
+                json_error(true, StatusCode::FORBIDDEN.into_response()).await,
+                true,
+            );
+        }
+        let settings = match state.preferences(user).await {
+            Ok(settings) => settings,
+            Err(error) => return json_error(api, error.into_response()).await,
+        };
+        request.extensions_mut().insert(current);
+        if mcp || api {
+            return response_headers(json_error(api, next.run(request).await).await, true);
+        }
+        settings
+    } else if matches!(path, "/login" | "/logout") {
+        crate::db::settings::Settings::default()
+    } else {
+        let response = if path.starts_with("/api/") || mcp || *request.method() != Method::GET {
+            json_error(true, StatusCode::UNAUTHORIZED.into_response()).await
+        } else {
+            let next = percent_encoding::utf8_percent_encode(
+                request.uri().path_and_query().map_or("/", |p| p.as_str()),
+                percent_encoding::NON_ALPHANUMERIC,
+            );
+            axum::response::Redirect::to(&format!("/login?next={next}")).into_response()
+        };
+        return response_headers(response, true);
     };
     let query = request.uri().query().unwrap_or("");
     let params = query
@@ -134,7 +163,11 @@ pub async fn coordinate(
         Ok(uri) => *request.uri_mut() = uri,
         Err(_) => return json_error(api, StatusCode::BAD_REQUEST.into_response()).await,
     }
-    response_headers(next.run(request).await, no_cache)
+    let members_api = request.uri().path().starts_with("/api/members");
+    response_headers(
+        json_error(members_api, next.run(request).await).await,
+        no_cache,
+    )
 }
 
 fn response_headers(mut response: Response, no_cache: bool) -> Response {

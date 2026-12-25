@@ -10,7 +10,7 @@
     }
   });
 
-  document.querySelectorAll(".nav-inner a:not(.brand)").forEach(function (link) {
+  document.querySelectorAll(".nav-inner > a:not(.brand)").forEach(function (link) {
     const path = new URL(link.href).pathname;
     if (path === location.pathname || (path === "/" && location.pathname.startsWith("/book/"))) {
       link.setAttribute("aria-current", "page");
@@ -22,28 +22,6 @@
     if (time.hasAttribute("data-with-time")) options.timeStyle = "short";
     time.textContent = date.toLocaleString(document.documentElement.lang, options);
   });
-
-  const memberSession = document.getElementById("member-session");
-  const memberLogin = document.getElementById("member-login");
-  if (memberSession && memberLogin) {
-    fetch("/api/session", { headers: { Accept: "application/json" }, credentials: "same-origin" })
-      .then(function (response) {
-        if (!response.ok) throw new Error("No active session");
-        return response.json();
-      })
-      .then(function (payload) {
-        const member = payload.member || payload;
-        const name = member.name || member.display_name || "";
-        const role = member.role || "";
-        if (!name) throw new Error("Invalid session");
-        document.getElementById("member-session-name").textContent = name;
-        document.getElementById("member-session-role").textContent = role;
-        memberSession.hidden = false;
-      })
-      .catch(function () {
-        memberLogin.hidden = false;
-      });
-  }
 
   const sort = document.getElementById("library-sort");
   sort?.addEventListener("change", function () { sort.form.requestSubmit(); });
@@ -72,7 +50,7 @@
     const nav = button.parentElement;
     function placeButton() {
       if (mobile.matches) slot.append(button);
-      else nav.insertBefore(button, nav.querySelector(".settings-link"));
+      else nav.insertBefore(button, nav.querySelector(".member-session"));
     }
     mobile.addEventListener("change", placeButton);
     placeButton();

@@ -1,4 +1,5 @@
 use crate::{
+    db::members::{CurrentMember, Member},
     error::AppError,
     handlers::{api_annotations, api_bookmarks, api_books, api_progress},
     services::{self, AnnotationQuery, BookListQuery, LanguageQuery, PageQuery, PositionInput},
@@ -15,6 +16,13 @@ use rmcp::{
 };
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
+
+// Middleware restricts MCP to the original library account.
+fn owner() -> CurrentMember {
+    CurrentMember {
+        member: Member::owner(),
+    }
+}
 
 #[derive(Deserialize, schemars::JsonSchema)]
 #[schemars(crate = "rmcp::schemars")]
@@ -159,7 +167,7 @@ impl LibraryMcp {
     )]
     async fn get_recent(&self) -> CallToolResult {
         let _guard = self.state.coordinator.lock().await;
-        result(services::recent(&self.state).await)
+        result(services::recent(&self.state, &owner()).await)
     }
     #[tool(
         description = "List books: sort uploaded/last_read/title/author; status all/unread/reading/finished; page starts at 1, 10 items per page.",
@@ -171,7 +179,7 @@ impl LibraryMcp {
     )]
     async fn list_books(&self, Parameters(params): Parameters<BookListQuery>) -> CallToolResult {
         let _guard = self.state.coordinator.lock().await;
-        result(async { services::books(&self.state, params).await }.await)
+        result(async { services::books(&self.state, params, &owner()).await }.await)
     }
     #[tool(
         description = "Get book metadata and relative cover/reader URLs.",
@@ -183,7 +191,7 @@ impl LibraryMcp {
     )]
     async fn get_book(&self, Parameters(params): Parameters<BookId>) -> CallToolResult {
         let _guard = self.state.coordinator.lock().await;
-        result(async { services::book(&self.state, &params.book_id).await }.await)
+        result(async { services::book(&self.state, &params.book_id, &owner()).await }.await)
     }
     #[tool(
         description = "Get readable chapters with original zero-based EPUB spine indices. lang is zh (default) or en.",
@@ -197,7 +205,13 @@ impl LibraryMcp {
         let _guard = self.state.coordinator.lock().await;
         result(
             async {
-                services::toc(&self.state, &params.book_id, params.language.language()?).await
+                services::toc(
+                    &self.state,
+                    &params.book_id,
+                    params.language.language()?,
+                    &owner(),
+                )
+                .await
             }
             .await,
         )
@@ -219,6 +233,7 @@ impl LibraryMcp {
                     &params.book_id,
                     params.chapter,
                     params.language.language()?,
+                    &owner(),
                 )
                 .await
             }
@@ -235,7 +250,7 @@ impl LibraryMcp {
     )]
     async fn get_progress(&self, Parameters(params): Parameters<BookId>) -> CallToolResult {
         let _guard = self.state.coordinator.lock().await;
-        result(async { services::progress(&self.state, &params.book_id).await }.await)
+        result(async { services::progress(&self.state, &params.book_id, &owner()).await }.await)
     }
     #[tool(
         description = "Save reading progress: chapter is the original spine index; position is a normalized UTF-16 offset from 0 to 1.",
@@ -259,7 +274,7 @@ impl LibraryMcp {
                         },
                     )
                     .await?;
-                    services::progress(&self.state, &params.book_id).await
+                    services::progress(&self.state, &params.book_id, &owner()).await
                 }
             }
             .await,
@@ -278,7 +293,8 @@ impl LibraryMcp {
         result(
             async {
                 {
-                    api_books::update_status(&self.state, &params.book_id, params.input).await?;
+                    api_books::update_status(&self.state, &params.book_id, params.input, &owner())
+                        .await?;
                     Ok(services::StatusOutput {
                         finished: params.input.finished,
                     })
@@ -483,7 +499,7 @@ impl LibraryMcp {
 impl ServerHandler for LibraryMcp {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
-            .with_instructions("FNine private EPUB library. No authentication; use a trusted network. Use get_toc for original chapter indices and get_chapter for canonical text before choosing UTF-16 positions. Lists have 10 items per page. Confirm deletion with the user before deleting bookmarks or annotations.")
+            .with_instructions("FNine private EPUB library. Requires the primary owner session. Use get_toc for original chapter indices and get_chapter for canonical text before choosing UTF-16 positions. Lists have 10 items per page. Confirm deletion with the user before deleting bookmarks or annotations.")
     }
 }
 

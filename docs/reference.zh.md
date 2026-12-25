@@ -2,7 +2,7 @@
 
 [首页](../README_zh.md) · [English](reference.en.md)
 
-本文描述当前实现；成员认证与私有内容加密属于[未来设计](identity.zh.md)。
+本文描述当前实现。私有内容加密仍属于[未来设计](identity.zh.md)。
 
 ## 网页书库
 
@@ -26,7 +26,7 @@ Unix 平台在替换文件后还会同步父目录；Windows 保留文件同步�
 
 ## 私有部署与备份
 
-服务**没有身份验证**，能够连接的人都能读取、上传、修改和删除数据。请保留回环地址发布，或使用可信私网/带认证的反向代理。源码局域网访问需要显式设置 `FNINE_HOST=0.0.0.0`；Docker 需要有意调整主机端口绑定。
+请先在本机完成管理员 PIN 设置。请保留回环地址发布，或使用可信私网/带认证的反向代理。源码局域网访问需要显式设置 `FNINE_HOST=0.0.0.0`；Docker 需要有意调整主机端口绑定。
 
 容器**默认以 root 运行**，兼容已有数据挂载；升级无需将所有权改为 UID `10001`。如需选择非 root 模式，在 `docker run` 的镜像名称之前添加 `--user fnine:fnine`。该账户的 UID/GID 为 `10001`；切换前请停止 FNine，并确保整个挂载数据目录允许该用户写入。非 root 模式可降低容器进程权限，但不是默认模式。
 
@@ -78,11 +78,13 @@ FNINE_TEST_BOOKS=data/books npm run test:browser
 
 列表每页 10 条，返回 `{items, page, page_size, total, pages}`；页码从 1 开始，超出末页回退到最后一页。书库排序 `sort` 支持 `uploaded`（默认）、`last_read`、`title`、`author`；`status` 支持 `all`（默认）、`unread`、`reading`、`finished`。接口语言默认 `zh`，不依赖网页设置。章节使用目录返回的原始、从 0 开始的 EPUB spine 索引；位置使用规范化正文中的 UTF-16 偏移比例（0–1），不是字节偏移。章节注释独立返回，不计入正文位置。
 
+登录后，请将含有效 `fnine_session` 的 Cookie 文件保存在仅当前用户可读的位置。以下示例使用 `cookies.txt`。会话失效时 API 返回 401。
+
 ```sh
-curl https://YOUR-HOST.ts.net/api/v1/books
-curl -X PUT https://YOUR-HOST.ts.net/api/v1/books/BOOK-ID/progress \
+curl -b cookies.txt https://YOUR-HOST.ts.net/api/v1/books
+curl -b cookies.txt -X PUT https://YOUR-HOST.ts.net/api/v1/books/BOOK-ID/progress \
   -H 'Content-Type: application/json' -d '{"chapter":0,"position":0.5}'
-curl -X PATCH https://YOUR-HOST.ts.net/api/v1/books/BOOK-ID/status \
+curl -b cookies.txt -X PATCH https://YOUR-HOST.ts.net/api/v1/books/BOOK-ID/status \
   -H 'Content-Type: application/json' -d '{"finished":true}'
 ```
 
@@ -90,7 +92,7 @@ curl -X PATCH https://YOUR-HOST.ts.net/api/v1/books/BOOK-ID/status \
 
 ### MCP
 
-MCP 地址为 `https://YOUR-HOST.ts.net/mcp`，传输方式选择 **Streamable HTTP**。在客户端添加远程 MCP 服务时填写该地址，无需令牌；客户端需要能够访问对应的 Tailscale 主机。此版本不提供 stdio、Prompts 或 Resources。
+MCP 地址为 `https://YOUR-HOST.ts.net/mcp`，传输方式选择 **Streamable HTTP**。在客户端添加远程 MCP 服务时填写该地址，并携带初始管理员（`owner`）的 `fnine_session` Cookie。客户端需要能够访问对应的 Tailscale 主机。此版本不提供 stdio、Prompts 或 Resources。
 
 提供 16 个工具：`list_books`、`get_book`、`get_recent`、`get_toc`、`get_chapter`、`get_progress`、`save_progress`、`set_status`、`list_bookmarks`、`create_bookmark`、`rename_bookmark`、`delete_bookmark`、`list_annotations`、`create_annotation`、`edit_annotation`、`delete_annotation`。工具通过协议发现参数 Schema；能力与版本化 REST 相同。
 
@@ -98,7 +100,7 @@ MCP 地址为 `https://YOUR-HOST.ts.net/mcp`，传输方式选择 **Streamable H
 
 读取工具带只读标记，删除工具带破坏性操作标记并提示客户端先向用户确认。业务失败通过 MCP 工具错误结果返回。工具和网页共享校验、持久化、迁移与缓存逻辑；MCP 只在单次业务操作期间获取数据锁，握手、工具发现和持续连接不占用锁。
 
-网页、REST、MCP 均没有身份认证，沿用可信私网或认证代理的访问方式。不启用跨域 CORS；浏览器写入必须同源，没有 `Origin` 的程序客户端可以调用。
+网页、REST 和 MCP 均使用登录会话。浏览器写入必须同源。没有 `Origin` 的程序客户端也需要携带有效会话。
 
 ### 现有接口
 

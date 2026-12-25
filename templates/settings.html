@@ -6,6 +6,19 @@
         <h1>{{ t.get("nav.settings") }}</h1>
         <div id="mobile-install"></div>
     </div>
+    <div class="settings-layout">
+    <nav class="settings-nav" aria-label="{{ t.get("nav.settings") }}">
+        <a href="#reading"><svg class="icon" aria-hidden="true"><use href="/static/icons/ui.svg#book"/></svg>{{ t.get("member.reading") }}</a>
+        <a href="#account"><svg class="icon" aria-hidden="true"><use href="/static/icons/ui.svg#user"/></svg>{{ t.get("member.account") }}</a>
+        {% if user.is_owner() %}
+        <a href="#users"><svg class="icon" aria-hidden="true"><use href="/static/icons/ui.svg#users"/></svg>{{ t.get("member.manage") }}</a>
+        <a href="#fonts"><svg class="icon" aria-hidden="true"><use href="/static/icons/ui.svg#type"/></svg>{{ t.get("settings.manage") }}</a>
+        {% endif %}
+    </nav>
+    <div class="settings-content">
+    <section class="settings-panel" id="reading">
+    <h2>{{ t.get("member.reading") }}</h2>
+    <p class="form-hint">{{ t.get("member.personal") }}</p>
     <form action="/settings?lang={{ t.lang() }}&theme={{ theme }}" method="post" class="settings-form">
         <div class="preferences">
             <fieldset>
@@ -66,7 +79,70 @@
         </div>
     </form>
 
-    <section class="font-management">
+    </section>
+    <section class="settings-panel" id="account">
+        <h2>{{ t.get("member.account") }}</h2>
+        <p class="form-hint">{{ t.get("member.role") }} · {{ t.get(user.role_label()) }}</p>
+        <form class="user-form" action="/api/members/{{ user.id }}" data-method="PATCH" method="post">
+            <label>{{ t.get("member.name") }}
+                <input type="text" name="display_name" maxlength="80" value="{{ user.display_name }}" required autocomplete="username">
+            </label>
+            <fieldset>
+                <legend>{{ t.get("member.change_pin") }}</legend>
+                <p class="form-hint">{{ t.get("member.keep_pin") }}</p>
+                {% if user.requires_pin() %}
+                <label>{{ t.get("member.old_pin") }}
+                    <input name="current_pin" type="password" autocomplete="current-password" maxlength="32">
+                </label>
+                {% endif %}
+                <div class="field-pair">
+                    <label>{{ t.get("member.new_pin") }}
+                        <input type="password" name="pin" autocomplete="new-password" inputmode="numeric" pattern="[0-9]{4,32}" maxlength="32">
+                    </label>
+                    <label>{{ t.get("member.confirm_pin") }}
+                        <input type="password" name="confirm_pin" autocomplete="new-password" inputmode="numeric" maxlength="32">
+                    </label>
+                </div>
+            </fieldset>
+            <div class="form-actions">
+                <button class="btn btn-primary" type="submit">{{ t.get("member.save_account") }}</button>
+                <span role="status"></span>
+            </div>
+        </form>
+        <form method="post" action="/logout" class="sign-out">
+            <button class="btn btn-secondary">{{ t.get("member.switch") }}</button>
+        </form>
+    </section>
+    {% if user.is_owner() %}
+    <section class="settings-panel" id="users">
+        <h2>{{ t.get("member.manage") }}</h2>
+        <p class="form-hint">{{ t.get("member.manage_hint") }}</p>
+        <details class="new-user">
+            <summary class="btn btn-secondary"><svg class="icon" aria-hidden="true"><use href="/static/icons/ui.svg#plus"/></svg>{{ t.get("member.add") }}</summary>
+            {% let target = user %}
+            {% let creating = true %}
+            {% include "components/user_form.html" %}
+        </details>
+        <ul class="user-list">
+            {% for target in users %}
+            <li>
+                <div class="user-row">
+                    <strong>{{ target.display_name }}</strong>
+                    <span class="role-badge">{{ t.get(target.role_label()) }}</span>
+                    <small>{% if target.requires_pin() %}{{ t.get("member.secured") }}{% else %}{{ t.get("member.unsecured") }}{% endif %}</small>
+                </div>
+                {% if !target.is_owner() %}
+                <details>
+                    <summary>{{ t.get("member.edit") }}</summary>
+                    {% let creating = false %}
+                    {% include "components/user_form.html" %}
+                </details>
+                {% endif %}
+            </li>
+            {% endfor %}
+        </ul>
+    </section>
+    <section class="font-management settings-panel" id="fonts">
         <div class="settings-header">
             <div>
                 <h2>{{ t.get("settings.manage") }}</h2>
@@ -80,6 +156,7 @@
         </div>
         <p role="alert" id="font-error" data-error="{{ t.get("settings.font_error") }}"></p>
         <div id="font-list">
+            {% if fonts.is_empty() %}<p class="empty-fonts">{{ t.get("member.empty_fonts") }}</p>{% endif %}
             {% for font in fonts %}
             <form method="post" action="/settings/fonts/delete" class="font-delete" data-delete-confirm="{{ t.get("settings.delete_confirm") }}" data-delete-name="{{ font.name }}">
                 <input type="hidden" name="name" value="{{ font.id }}">
@@ -89,6 +166,10 @@
             {% endfor %}
         </div>
     </section>
+    {% endif %}
+    <div id="user-feedback" role="status" data-saved="{{ t.get("member.saved") }}" data-failed="{{ t.get("member.failed") }}" data-name="{{ t.get("member.name_error") }}" data-current_pin="{{ t.get("member.invalid") }}" data-pin="{{ t.get("member.pin_error") }}" data-mismatch="{{ t.get("member.mismatch") }}" data-has_data="{{ t.get("member.has_data") }}"></div>
+    </div>
+    </div>
 </div>
 <script defer src="/static/js/settings.js"></script>
 {% endblock %}

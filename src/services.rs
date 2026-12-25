@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
 use crate::{
-    db::{books::Book, progress::ProgressEntry},
+    db::{books::Book, members::CurrentMember, progress::ProgressEntry},
     error::AppError,
     handlers::{api_annotations, api_recent, library},
     i18n::translations::Translations,
@@ -165,11 +165,15 @@ pub struct StatusOutput {
     pub finished: bool,
 }
 
-pub async fn books(state: &AppState, query: BookListQuery) -> Result<Page<BookOutput>, AppError> {
-    let library = state.load_books().await?;
-    let progress = state.load_progress().await?;
+pub async fn books(
+    state: &AppState,
+    query: BookListQuery,
+    current: &CurrentMember,
+) -> Result<Page<BookOutput>, AppError> {
+    let library = state.visible_books(&current.member).await?;
+    let progress = state.load_member_progress(&current.member.id).await?;
     let (books, _) = library::filtered_books(
-        &library.items,
+        &library,
         &progress,
         query.sort.as_deref().unwrap_or("uploaded"),
         query.status.as_deref().unwrap_or("all"),
@@ -185,16 +189,28 @@ pub async fn books(state: &AppState, query: BookListQuery) -> Result<Page<BookOu
     })
 }
 
-pub async fn book(state: &AppState, id: &str) -> Result<BookOutput, AppError> {
-    Ok(state.book(id).await?.into())
+pub async fn book(
+    state: &AppState,
+    id: &str,
+    current: &CurrentMember,
+) -> Result<BookOutput, AppError> {
+    Ok(state.visible_book(id, current).await?.into())
 }
 
-pub async fn recent(state: &AppState) -> Result<api_recent::RecentBookOutput, AppError> {
-    api_recent::recent(state).await
+pub async fn recent(
+    state: &AppState,
+    current: &CurrentMember,
+) -> Result<api_recent::RecentBookOutput, AppError> {
+    api_recent::recent(state, current).await
 }
 
-pub async fn toc(state: &AppState, id: &str, lang: &str) -> Result<Vec<TocEntry>, AppError> {
-    let book = state.book(id).await?;
+pub async fn toc(
+    state: &AppState,
+    id: &str,
+    lang: &str,
+    current: &CurrentMember,
+) -> Result<Vec<TocEntry>, AppError> {
+    let book = state.visible_book(id, current).await?;
     crate::epub::migration::upgrade(state, &book).await?;
     let translations = Translations::load(lang);
     Ok(state
@@ -219,8 +235,9 @@ pub async fn chapter(
     id: &str,
     chapter: u32,
     lang: &str,
+    current: &CurrentMember,
 ) -> Result<ChapterOutput, AppError> {
-    let entry = toc(state, id, lang)
+    let entry = toc(state, id, lang, current)
         .await?
         .into_iter()
         .find(|entry| entry.index == chapter as usize)
@@ -244,11 +261,15 @@ pub async fn chapter(
     })
 }
 
-pub async fn progress(state: &AppState, id: &str) -> Result<Option<ProgressOutput>, AppError> {
-    let book = state.book(id).await?;
+pub async fn progress(
+    state: &AppState,
+    id: &str,
+    current: &CurrentMember,
+) -> Result<Option<ProgressOutput>, AppError> {
+    let book = state.visible_book(id, current).await?;
     crate::epub::migration::upgrade(state, &book).await?;
     Ok(state
-        .load_progress()
+        .load_member_progress(&current.member.id)
         .await?
         .entries
         .get(id)

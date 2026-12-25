@@ -119,7 +119,7 @@ module.exports = async function checkApp(context, page, base, fixture, fontPath)
     const fontName = "Confirm ' font.ttf";
     const fontUpload = await context.request.post(base + "/settings/fonts", { multipart: { font: { name: fontName, mimeType: "font/ttf", buffer: fs.readFileSync(fontPath) } } });
     assert.ok(fontUpload.ok());
-    await page.goto(base + "/settings?lang=" + lang);
+    await page.goto(base + "/settings?lang=" + lang + "#fonts");
     const fontForm = page.locator(".font-delete").filter({ hasText: fontName });
     await confirmDeletion(page, fontForm.locator("button"), fontName, "POST", "/settings/fonts/delete", lang === "en");
     assert.equal(await page.locator(".font-delete").filter({ hasText: fontName }).count(), 0);

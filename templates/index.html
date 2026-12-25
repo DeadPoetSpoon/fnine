@@ -18,14 +18,18 @@
 {% endif %}
 <div class="shelf-heading">
     <h1>{{ t.get("library.heading") }}{% if total > 0 %} <span>{{ total }} {% if total == 1 %}{{ t.get("library.single") }}{% else %}{{ t.get("library.count") }}{% endif %}</span>{% endif %}</h1>
-    {% if total > 0 %}<a class="btn btn-secondary add-book" href="/upload?lang={{ t.lang() }}&theme={{ theme }}"><svg class="icon" aria-hidden="true"><use href="/static/icons/ui.svg#plus"/></svg> {{ t.get("library.add") }}</a>{% endif %}
+    {% if total > 0 && user.can_upload() %}<a class="btn btn-secondary add-book" href="/upload?lang={{ t.lang() }}&theme={{ theme }}"><svg class="icon" aria-hidden="true"><use href="/static/icons/ui.svg#plus"/></svg> {{ t.get("library.add") }}</a>{% endif %}
 </div>
 {% if total == 0 %}
 <div class="empty-state">
     <svg class="icon" aria-hidden="true"><use href="/static/icons/ui.svg#book"/></svg>
+    {% if user.can_upload() %}
     <h2>{{ t.get("library.empty") }}</h2>
     <p>{{ t.get("library.empty_hint") }}</p>
     <a href="/upload?lang={{ t.lang() }}&theme={{ theme }}" class="btn btn-primary"><svg class="icon" aria-hidden="true"><use href="/static/icons/ui.svg#plus"/></svg> {{ t.get("library.add") }}</a>
+    {% else %}
+    <h2>{{ t.get("member.no_books") }}</h2>
+    {% endif %}
 </div>
 {% else %}
 <form method="get" action="/" class="library-controls" role="search">

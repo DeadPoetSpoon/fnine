@@ -6,7 +6,7 @@
 
 [English](README.md) · [简体中文](README_zh.md)
 
-Current version: **0.11.0**.
+Current version: **0.12.0**.
 
 Put your EPUBs on a shelf, open a book, and leave a bookmark where you want to return. FNine runs in your browser, installs as an Edge app, and stores its records in local TOML files without a database server.
 
@@ -18,7 +18,7 @@ FNine comes from **four nine — 四九**, the book attendant in *The Butterfly 
 
 A digital bookshelf should follow the familiar logic of a physical one: put books away, find them, read, and mark a place. FNine favors explicit actions and a small set of useful features. Reading progress is saved when you choose to save it.
 
-**Member profiles and visibility controls are experimental.** Requests without a valid session still have Owner access. Anyone who can reach the service can read, change or delete data. Keep it on a trusted network and do not rely on profiles for child safety or privacy. See the [family controls design](docs/identity.en.md) for the intended behavior.
+**Set the owner name and a 4–32 digit PIN locally before sharing access.** Setup also appears after an upgrade if the owner has no PIN. Sign in and open Settings to add adult and child accounts. Each user has separate reading progress and preferences.
 
 ## Features
 
@@ -93,15 +93,17 @@ Use the HTTPS URL shown in the output. FNine itself continues to serve HTTP. Oth
 | `/docs/` | Interactive Swagger UI with bundled assets |
 | `/mcp` | Remote MCP using Streamable HTTP; 16 tools |
 
+REST requests require a valid `fnine_session` cookie. This example uses a cookie file saved at login.
+
 ```sh
-curl http://127.0.0.1:3000/api/v1/books
+curl -b cookies.txt http://127.0.0.1:3000/api/v1/books
 ```
 
-Configure your MCP client with `https://YOUR-HOST.ts.net/mcp`; no token is currently required. The client must be able to reach the host. See the [API and MCP reference](docs/reference.en.md#versioned-rest-and-openapi) for routes, parameters, tool names, and examples.
+Configure your MCP client to use `https://YOUR-HOST.ts.net/mcp` and send the original owner’s session cookie. See the [API and MCP reference](docs/reference.en.md#versioned-rest-and-openapi) for routes, parameters, tool names, and examples.
 
 ## Access and backups
 
-**Deploy only behind a trusted network or an authenticating proxy.** HTTPS protects transport; it does not add member identity or encrypt stored EPUBs, records, or backups. Origin checks are not authentication. Private content encryption and personal-key login are [proposed only](docs/identity.en.md).
+**Use a trusted network or an authenticating proxy.** Child accounts can sign in without a PIN if none is set. HTTPS protects data in transit. Protect stored EPUBs, records and backups separately.
 
 To back up, stop FNine, copy the **entire** data directory, then restart. To restore, stop it, restore the complete copy with suitable ownership, and start one instance. Do not edit TOML under a running instance or treat a live directory copy as a consistent snapshot.
 

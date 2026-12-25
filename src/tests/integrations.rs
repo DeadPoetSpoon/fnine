@@ -454,6 +454,7 @@ async fn allows_tailscale_https_writes_and_rejects_cross_origin() {
             "/api/progress".into(),
         ] {
             let mut builder = Request::builder()
+                .header("cookie", owner_cookie(&state).await)
                 .method(if path.starts_with("/api/v1") {
                     "PUT"
                 } else {
@@ -524,9 +525,18 @@ async fn mcp_sdk_discovers_tools_reads_writes_and_coexists_with_http() {
     });
     let client = tokio::time::timeout(
         Duration::from_secs(5),
-        ().serve(StreamableHttpClientTransport::from_uri(format!(
-            "http://{address}/mcp"
-        ))),
+        ().serve(StreamableHttpClientTransport::from_config(
+            rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig::with_uri(
+                format!("http://{address}/mcp"),
+            )
+            .custom_headers(
+                [(
+                    axum::http::header::COOKIE,
+                    owner_cookie(&state).await.parse().unwrap(),
+                )]
+                .into(),
+            ),
+        )),
     )
     .await
     .unwrap()

@@ -3,27 +3,41 @@
 {% block navigation %}{% endblock %}
 {% block content %}
 <form action="/login?lang={{ t.lang() }}&theme={{ theme }}" method="post" class="login-form">
+    <div class="login-brand"><img src="/static/icons/fnine.svg" width="34" height="34" alt=""> FNine</div>
+    <input type="hidden" name="next" value="{{ next }}">
+    {% if let Some(owner) = setup %}
+    <h1>{{ t.get("member.setup") }}</h1>
+    <p class="form-hint">{{ t.get("member.setup_hint") }}</p>
+    <label>{{ t.get("member.name") }}
+        <input type="text" name="display_name" autocomplete="username" value="{% if owner.display_name != "Owner" %}{{ owner.display_name }}{% endif %}" required maxlength="80">
+    </label>
+    <label>{{ t.get("member.new_pin") }}
+        <input type="password" name="pin" inputmode="numeric" autocomplete="new-password" required pattern="[0-9]{4,32}" maxlength="32">
+    </label>
+    <label>{{ t.get("member.confirm_pin") }}
+        <input type="password" name="confirm_pin" inputmode="numeric" autocomplete="new-password" required pattern="[0-9]{4,32}" maxlength="32">
+    </label>
+    {% else %}
     <h1>{{ t.get("member.login_title") }}</h1>
-    <p class="form-hint">{{ t.get("member.login_hint") }}</p>
-    {% if let Some(message) = error %}<p class="status-message" role="alert">{{ message }}</p>{% endif %}
     <fieldset>
         <legend>{{ t.get("member.choose") }}</legend>
         <div class="member-options">
         {% for member in members %}
             <label class="member-option">
-                <input type="radio" name="member_id" value="{{ member.id }}" required data-requires-pin="{{ member.requires_pin }}">
-                <span>{{ member.name }}</span>
-                {% if member.is_child %}<small>{{ t.get("member.child") }}</small>{% else %}<small>{{ t.get("member.adult") }}</small>{% endif %}
+                <input type="radio" name="member_id" value="{{ member.id }}" required data-requires-pin="{{ member.requires_pin() }}" {% if member.id == *selected || members.len() == 1 %}checked{% endif %} {% if member.can_upload() && !member.requires_pin() %}disabled{% endif %}>
+                <span>{{ member.display_name }}</span>
+                {% if member.can_upload() && !member.requires_pin() %}<small>{{ t.get("member.needs_reset") }}</small>{% endif %}
             </label>
         {% endfor %}
         </div>
     </fieldset>
     <label id="member-pin-field">{{ t.get("member.pin") }}
-        <input type="password" name="pin" inputmode="numeric" autocomplete="current-password" minlength="4" maxlength="32">
+        <input type="password" name="pin" autocomplete="current-password" maxlength="32">
     </label>
-    <div class="form-actions">
-        <button type="submit" class="btn btn-primary">{{ t.get("member.login") }}</button>
-    </div>
+    {% endif %}
+    {% if let Some(key) = error %}<p class="status-message" role="alert">{{ t.get(key) }}</p>{% endif %}
+    <button type="submit" class="btn btn-primary">{% if setup.is_some() %}{{ t.get("member.start") }}{% else %}{{ t.get("member.login") }}{% endif %}</button>
+    <a class="login-language" href="/login?lang={% if t.lang() == "en" %}zh{% else %}en{% endif %}&theme={{ theme }}&next={{ next_url }}">{% if t.lang() == "en" %}中文{% else %}English{% endif %}</a>
 </form>
 <script src="/static/js/login.js"></script>
 {% endblock %}

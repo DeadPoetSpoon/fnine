@@ -1,0 +1,24 @@
+<form class="user-form" action="/api/members{% if !creating %}/{{ target.id }}{% endif %}" data-method="{% if creating %}POST{% else %}PATCH{% endif %}" method="post">
+    <div class="field-pair">
+        <label>{{ t.get("member.name") }}
+            <input name="display_name" type="text" required maxlength="80" autocomplete="off" {% if !creating %}value="{{ target.display_name }}"{% endif %}>
+        </label>
+        <label>{{ t.get("member.role") }}
+            <select name="role">
+                <option value="adult">{{ t.get("member.adult") }}</option>
+                <option value="child" {% if !creating && !target.can_upload() %}selected{% endif %}>{{ t.get("member.child") }}</option>
+            </select>
+        </label>
+    </div>
+    <label>{% if creating %}{{ t.get("member.pin") }}{% else %}{{ t.get("member.reset") }}{% endif %}
+        <input type="password" name="pin" inputmode="numeric" pattern="[0-9]{4,32}" maxlength="32" autocomplete="new-password">
+    </label>
+    <p class="form-hint">{{ t.get("member.pin_hint") }}</p>
+    <div class="form-actions">
+        <button type="submit" class="btn btn-primary">{% if creating %}{{ t.get("member.add") }}{% else %}{{ t.get("settings.save") }}{% endif %}</button>
+        {% if !creating %}
+        <button type="submit" class="btn action-delete" formnovalidate data-confirm="{{ t.get("member.delete") }}" data-name="{{ target.display_name }}">{{ t.get("book.delete") }}</button>
+        {% endif %}
+        <span role="status"></span>
+    </div>
+</form>
