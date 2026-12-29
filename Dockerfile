@@ -112,4 +112,13 @@ ENV FNINE_PORT=3000
 ENV FNINE_DATA_DIR=/app/data
 USER root
 
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
+    CMD case "$FNINE_HOST" in \
+          0.0.0.0) host=127.0.0.1 ;; \
+          ::) host='[::1]' ;; \
+          *:*) host="[$FNINE_HOST]" ;; \
+          *) host="$FNINE_HOST" ;; \
+        esac && \
+        test "$(wget -Y off -qO- "http://${host}:${FNINE_PORT}/health")" = ok || exit 1
+
 CMD ["/usr/local/bin/fnine"]

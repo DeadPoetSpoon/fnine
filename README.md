@@ -6,7 +6,7 @@
 
 [English](README.md) · [简体中文](README_zh.md)
 
-Current version: **0.12.0**.
+Current version: **0.13.0**.
 
 Put your EPUBs on a shelf, open a book, and leave a bookmark where you want to return. FNine runs in your browser, installs as an Edge app, and stores its records in local TOML files without a database server.
 
@@ -46,6 +46,8 @@ docker run -d \
 ```
 
 Open <http://127.0.0.1:3000>. This binds the host port to loopback. For a local image built from your checkout, run `docker build -t fnine .` and replace the image name above with `fnine`.
+
+The image checks `GET /health` on the container's `FNINE_PORT` every 30 seconds after startup. A live HTTP server returns `200 OK` with the plain text `ok`. This probe skips library and storage checks. Run `docker inspect --format '{{.State.Health.Status}}' fnine` to see the result.
 
 ### Source
 

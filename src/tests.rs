@@ -295,6 +295,21 @@ async fn body(response: Response) -> String {
     .unwrap()
 }
 
+#[tokio::test]
+async fn health_responds_while_the_library_is_busy() {
+    let (_directory, state, _lock, _) = setup().await;
+    let _guard = state.coordinator.lock().await;
+    let request = Request::get("/health").body(Body::empty()).unwrap();
+    let probe = crate::router(state.clone()).oneshot(request);
+    let response = tokio::time::timeout(std::time::Duration::from_secs(2), probe)
+        .await
+        .expect("health check waited for the library lock")
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()["cache-control"], "no-store");
+    assert_eq!(body(response).await, "ok");
+}
+
 #[test]
 fn extracts_text_and_resolves_actual_endnotes() {
     let directory = tempfile::tempdir().unwrap();

@@ -47,6 +47,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 fn router(state: AppState) -> Router {
     let mcp = mcp::service(state.clone());
     Router::new()
+        .route("/health", get(async || "ok"))
         .nest("/api/v1", handlers::api_v1::router())
         .route(
             "/api/members",

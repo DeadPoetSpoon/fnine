@@ -65,7 +65,9 @@ pub async fn coordinate(
             .await;
         }
     }
-    if path.starts_with("/static/") || matches!(path, "/sw.js" | "/manifest.webmanifest") {
+    if path.starts_with("/static/")
+        || matches!(path, "/health" | "/sw.js" | "/manifest.webmanifest")
+    {
         return response_headers(next.run(request).await, no_cache);
     }
     // MCP tools acquire the coordinator themselves.

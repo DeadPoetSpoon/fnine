@@ -6,7 +6,7 @@
 
 [English](README.md) · [简体中文](README_zh.md)
 
-当前版本：**0.12.0**。
+当前版本：**0.13.0**。
 
 把 EPUB 放上书架，打开阅读，在想回来的地方留一枚书签。FNine 可在浏览器中使用，也可安装为 Edge 应用；记录以本地 TOML 文件保存，无需数据库服务。
 
@@ -46,6 +46,8 @@ docker run -d \
 ```
 
 打开 <http://127.0.0.1:3000>。此示例仅将主机端口绑定到回环地址。如需使用当前源码构建的镜像，先执行 `docker build -t fnine .`，再将上方镜像名替换为 `fnine`。
+
+容器启动完成后，Docker 每 30 秒通过容器内的 `FNINE_PORT` 请求一次 `GET /health`。HTTP 服务正常响应时返回 `200 OK` 和纯文本 `ok`。此检查不访问书库或存储。运行 `docker inspect --format '{{.State.Health.Status}}' fnine` 查看健康状态。
 
 ### 源码运行
 
