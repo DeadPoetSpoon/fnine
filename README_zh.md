@@ -6,7 +6,7 @@
 
 [English](README.md) · [简体中文](README_zh.md)
 
-当前版本：**0.13.0**。
+当前版本：**0.14.0**。
 
 把 EPUB 放上书架，打开阅读，在想回来的地方留一枚书签。FNine 可在浏览器中使用，也可安装为 Edge 应用；记录以本地 TOML 文件保存，无需数据库服务。
 
@@ -70,6 +70,28 @@ cargo run --locked --release
 | `FNINE_DATA_DIR` | `./data` | 持久化目录；Docker 中为 `/app/data` |
 
 一个数据目录只允许一个进程使用。源码局域网访问需要显式修改绑定地址；Docker 还需要主动调整主机端口绑定。非 root 运行、资源限制和迁移细节见[参考文档](docs/reference.zh.md)。
+
+## 忘记 PIN
+
+普通用户请联系书架管理员。管理员可在「设置 → 用户管理 → 编辑」中填写「重置 PIN」并保存。
+
+**忘记管理员 PIN 时**，请在服务器终端停止 FNine，使用与服务相同的系统用户和 `FNINE_DATA_DIR` 运行 `fnine reset-pin`。按提示输入两次新的 4–32 位数字 PIN，输入时屏幕不会显示数字。请勿把 PIN 写进命令行。
+
+从源码运行时，在仓库根目录执行以下命令，成功后按原方式启动服务。
+
+```sh
+cargo run --locked --release -- reset-pin
+```
+
+使用上面的 Docker 部署方式时，确认原容器镜像已包含该命令。以下临时容器复用原镜像和数据卷。
+
+```sh
+docker stop fnine
+docker run --rm -it --network none --volumes-from fnine $(docker inspect --format '{{.Image}}' fnine) fnine reset-pin
+docker start fnine
+```
+
+命令只更新管理员的 PIN，保留书籍、账户、阅读记录和偏好。服务重启后，所有用户都需要重新登录。若提示数据目录已锁定，请先停止占用它的实例。
 
 ## Edge PWA 与 HTTPS
 

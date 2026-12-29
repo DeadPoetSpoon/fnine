@@ -37,6 +37,13 @@
     {% endif %}
     {% if let Some(key) = error %}<p class="status-message" role="alert">{{ t.get(key) }}</p>{% endif %}
     <button type="submit" class="btn btn-primary">{% if setup.is_some() %}{{ t.get("member.start") }}{% else %}{{ t.get("member.login") }}{% endif %}</button>
+    {% if setup.is_none() %}
+    <details class="form-hint">
+        <summary>{{ t.get("member.forgot_pin") }}</summary>
+        <p>{{ t.get("member.recover_member") }}</p>
+        <p>{{ t.get("member.recover_owner") }}</p>
+    </details>
+    {% endif %}
     <a class="login-language" href="/login?lang={% if t.lang() == "en" %}zh{% else %}en{% endif %}&theme={{ theme }}&next={{ next_url }}">{% if t.lang() == "en" %}中文{% else %}English{% endif %}</a>
 </form>
 <script src="/static/js/login.js"></script>

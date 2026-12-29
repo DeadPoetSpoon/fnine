@@ -14,6 +14,10 @@ module.exports = async function checkUsers(page, base, browser) {
   try {
     const child = await context.newPage();
     await child.goto(base + "/settings");
+    const help = child.locator(".login-form details");
+    await help.locator("summary").click();
+    assert.match(await help.innerText(), /fnine reset-pin/);
+    assert.ok(await child.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await child.locator(".member-option").filter({ hasText: "Fern" }).click();
     assert.equal(await child.locator("#member-pin-field").isVisible(), false);
     await child.locator(".login-form button").click();

@@ -1,4 +1,5 @@
 mod cache;
+mod cli;
 mod config;
 mod db;
 mod epub;
@@ -23,7 +24,20 @@ use utoipa::OpenApi;
 use utoipa_swagger_ui::SwaggerUi;
 
 #[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
+async fn main() -> std::process::ExitCode {
+    let mut args = std::env::args_os().skip(1);
+    let result = match args.next() {
+        Some(command) => cli::run(&command, args.len()).await,
+        None => serve().await,
+    };
+    if let Err(error) = result {
+        eprintln!("fnine: {error}");
+        return std::process::ExitCode::FAILURE;
+    }
+    std::process::ExitCode::SUCCESS
+}
+
+async fn serve() -> Result<(), Box<dyn std::error::Error>> {
     // Initialize tracing
     tracing_subscriber::fmt()
         .with_env_filter(

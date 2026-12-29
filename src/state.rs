@@ -81,8 +81,7 @@ impl AppState {
         self.config.data_dir.join("books")
     }
 
-    pub async fn initialize(&self) -> Result<std::fs::File, AppError> {
-        tokio::fs::create_dir_all(&self.config.data_dir).await?;
+    pub async fn lock_data_dir(&self) -> Result<std::fs::File, AppError> {
         let lock_path = self.config.data_dir.join(".fnine.lock");
         if tokio::fs::symlink_metadata(&lock_path)
             .await
@@ -97,8 +96,16 @@ impl AppState {
             .write(true)
             .open(lock_path)?;
         lock.try_lock().map_err(|error| {
-            AppError::Internal(format!("Data directory is already locked: {error}"))
+            AppError::Internal(format!(
+                "Data directory is already locked. Stop FNine first. {error}"
+            ))
         })?;
+        Ok(lock)
+    }
+
+    pub async fn initialize(&self) -> Result<std::fs::File, AppError> {
+        tokio::fs::create_dir_all(&self.config.data_dir).await?;
+        let lock = self.lock_data_dir().await?;
         for name in [
             "books",
             "covers",

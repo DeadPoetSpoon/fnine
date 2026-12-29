@@ -6,7 +6,7 @@ use axum::response::{Html, IntoResponse, Redirect, Response};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-use crate::db::members::{CurrentMember, Member, MemberRole, MembersData};
+use crate::db::members::{CurrentMember, Member, MemberRole, MembersData, valid_pin};
 use crate::error::AppError;
 use crate::i18n::translations::Translations;
 use crate::state::AppState;
@@ -49,10 +49,6 @@ pub struct MemberInput {
     pin: String,
     #[serde(default)]
     current_pin: String,
-}
-
-fn valid_pin(pin: &str) -> bool {
-    (4..=32).contains(&pin.len()) && pin.bytes().all(|b| b.is_ascii_digit())
 }
 
 fn valid_name(data: &MembersData, name: &str, id: &str) -> bool {

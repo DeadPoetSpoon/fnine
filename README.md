@@ -6,7 +6,7 @@
 
 [English](README.md) · [简体中文](README_zh.md)
 
-Current version: **0.13.0**.
+Current version: **0.14.0**.
 
 Put your EPUBs on a shelf, open a book, and leave a bookmark where you want to return. FNine runs in your browser, installs as an Edge app, and stores its records in local TOML files without a database server.
 
@@ -70,6 +70,28 @@ Run from the repository root so `static/` is available. Node.js is only needed f
 | `FNINE_DATA_DIR` | `./data` | Persistent data directory; `/app/data` in Docker |
 
 Use one process per data directory. Source-based LAN access requires an explicit bind address; Docker also requires an intentional host port binding. See the [reference](docs/reference.en.md) for non-root operation, limits, and migration details.
+
+## Forgotten PIN
+
+For a member account, ask the owner to open **Settings → Users → Edit**, enter a new PIN under **Reset PIN**, and save.
+
+**If you forgot the owner PIN**, stop FNine and run `fnine reset-pin` in a terminal on the server with the same system user and `FNINE_DATA_DIR` as the service. Enter the new 4–32 digit PIN twice. Input is hidden. Keep the PIN out of command-line arguments.
+
+For a source installation, run this from the repository root, then start the server as usual.
+
+```sh
+cargo run --locked --release -- reset-pin
+```
+
+For the Docker setup above, first check that the deployed image includes the command. This temporary container reuses the original image and data volume.
+
+```sh
+docker stop fnine
+docker run --rm -it --network none --volumes-from fnine $(docker inspect --format '{{.Image}}' fnine) fnine reset-pin
+docker start fnine
+```
+
+Only the owner PIN changes. Books, accounts, reading records and preferences are preserved. Everyone must sign in again after restart. If the data directory is locked, stop the instance using it first.
 
 ## Edge PWA and HTTPS
 

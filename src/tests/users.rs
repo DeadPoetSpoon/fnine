@@ -143,6 +143,131 @@ async fn setup_login_and_account_changes_require_user_credentials() {
 }
 
 #[tokio::test]
+async fn offline_pin_reset_only_changes_owner_pin() {
+    let (dir, state, lock, id) = setup().await;
+    let setup_response = send(
+        &state,
+        "",
+        "POST",
+        "/login",
+        "display_name=Lee&pin=1234&confirm_pin=1234",
+    )
+    .await;
+    let old_cookie = cookie(&setup_response);
+    let progress = format!("/api/v1/books/{id}/progress");
+    let saved = json_body(
+        send(
+            &state,
+            old_cookie,
+            "PUT",
+            &progress,
+            r#"{"chapter":0,"position":0.55}"#,
+        )
+        .await,
+    )
+    .await;
+    let mut members = state.members.load().await.unwrap();
+    members.members[0].finished.insert(id.clone());
+    members.members[0].preferences = Some(Default::default());
+    let mut child = members.members[0].clone();
+    child.id = "kit".into();
+    child.display_name = "Kit".into();
+    child.role = crate::db::members::MemberRole::Child;
+    members.members.insert(0, child);
+    state.members.save(&members).await.unwrap();
+    let config = state.config.clone();
+    drop(state);
+    drop(lock);
+
+    let mut inputs = ["012345", "012345"].into_iter();
+    crate::cli::reset_pin(&AppState::new(config.clone()), |_| {
+        Ok(inputs.next().unwrap().into())
+    })
+    .await
+    .unwrap();
+
+    let state = AppState::new(config);
+    let _lock = state.initialize().await.unwrap();
+    let mut after = state.members.load().await.unwrap();
+    let hash = after.members[1]
+        .pin_hash
+        .replace(members.members[1].pin_hash.clone().unwrap())
+        .unwrap();
+    assert!(hash.starts_with("$argon2"));
+    assert_eq!(
+        toml::to_string(&after).unwrap(),
+        toml::to_string(&members).unwrap()
+    );
+    assert_eq!(
+        send(&state, old_cookie, "GET", "/api/session", "")
+            .await
+            .status(),
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        send(&state, "", "POST", "/login", "member_id=owner&pin=1234")
+            .await
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
+    let login = send(&state, "", "POST", "/login", "member_id=owner&pin=012345").await;
+    assert_eq!(
+        json_body(send(&state, cookie(&login), "GET", &progress, "").await).await,
+        saved
+    );
+    assert!(
+        dir.path()
+            .join("books")
+            .join(format!("{id}.epub"))
+            .is_file()
+    );
+}
+
+#[tokio::test]
+async fn offline_pin_reset_fails_without_writing_or_initializing_a_library() {
+    use crate::cli::reset_pin;
+    let (dir, state, lock, _) = setup().await;
+    let path = dir.path().join("members.toml");
+    let no_prompt = |_: &str| panic!("unexpected PIN prompt");
+    assert!(
+        reset_pin(&state, no_prompt)
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("locked")
+    );
+    drop(lock);
+    assert!(reset_pin(&state, no_prompt).await.is_err());
+    let mut members = state.members.load().await.unwrap();
+    members.members[0].pin_hash = Some("existing".into());
+    state.members.save(&members).await.unwrap();
+    let original = std::fs::read(&path).unwrap();
+    for input in [
+        "",
+        "123",
+        "abcd",
+        "123456789012345678901234567890123",
+        "1234",
+    ] {
+        let mut inputs = [input, "5678"].into_iter();
+        assert!(
+            reset_pin(&state, |_| Ok(inputs.next().unwrap().into()))
+                .await
+                .is_err()
+        );
+    }
+    assert!(
+        reset_pin(&state, |_| Err(std::io::ErrorKind::Interrupted.into()))
+            .await
+            .is_err()
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), original);
+    std::fs::remove_file(&path).unwrap();
+    assert!(reset_pin(&state, no_prompt).await.is_err());
+    assert!(!path.exists());
+}
+
+#[tokio::test]
 async fn roles_limit_management_and_users_keep_separate_reading_data() {
     let (_dir, state, _lock, id) = setup().await;
     let setup_response = send(
